@@ -52,42 +52,42 @@ export default async function ProgressPage() {
       {/* Stat cards */}
       <section className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-none border-2 border-neutral-900 bg-white p-5 shadow-[4px_4px_0_#111]">
-          <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-500">Current</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">Current</p>
           <p className="mt-1 text-3xl font-bold text-neutral-900">
-            {current ?? "—"} <span className="text-base font-medium text-neutral-400">kg</span>
+            {current ?? "—"} <span className="text-base font-medium text-neutral-600">kg</span>
           </p>
-          <p className="mt-1 text-xs text-neutral-500">{trendLabel}</p>
+          <p className="mt-1 text-xs text-neutral-600">{trendLabel}</p>
         </div>
         <div className="rounded-none border-2 border-neutral-900 bg-yellow-200 p-5 shadow-[4px_4px_0_#111]">
-          <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">Target</p>
-          <p className="mt-1 text-3xl font-bold text-amber-600">
-            {targetKg ?? "—"} <span className="text-base font-medium text-neutral-400">kg</span>
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-800">Target</p>
+          <p className="mt-1 text-3xl font-bold text-neutral-900">
+            {targetKg ?? "—"} <span className="text-base font-medium text-neutral-700">kg</span>
           </p>
           {pct != null && (
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-neutral-100">
-              <div className="h-full rounded-full border-2 border-neutral-900 bg-lime-400" style={{ width: `${pct}%` }} />
+            <div className="mt-2 h-2.5 w-full overflow-hidden rounded-none border-2 border-neutral-900 bg-white">
+              <div className="h-full bg-emerald-400" style={{ width: `${pct}%` }} />
             </div>
           )}
-          <p className="mt-1 text-xs text-neutral-500">
+          <p className="mt-1 text-xs font-medium text-neutral-800">
             {pct != null ? `${pct}% of the way there` : "Set a target below"}
           </p>
         </div>
         <div className="rounded-none border-2 border-neutral-900 bg-pink-200 p-5 shadow-[4px_4px_0_#111]">
-          <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">Projection</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-800">Projection</p>
           <p className="mt-1 text-sm font-semibold text-neutral-900">
             {projection === null && (trend == null ? "— needs more logs" : "On track to hold")}
-            {projection === "regressing" && <span className="text-amber-600">Trend is moving away from your target</span>}
+            {projection === "regressing" && <span className="text-red-800">Trend is moving away from your target</span>}
             {projection && projection !== "regressing" && (
               <>
                 ~{projection.weeks} weeks
-                <span className="block text-xs font-normal text-neutral-500">
+                <span className="block text-xs font-normal text-neutral-800">
                   ETA {new Date(projection.eta).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
                 </span>
               </>
             )}
           </p>
           {loggedToday && (
-            <p className="mt-1 text-xs font-medium text-emerald-600">✓ Logged today</p>
+            <p className="mt-1 text-xs font-bold text-emerald-900">✓ Logged today</p>
           )}
         </div>
       </section>

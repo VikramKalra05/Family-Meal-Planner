@@ -84,3 +84,45 @@ body {
   50% { opacity: 0.25; }
 }
 .nb-blink { animation: nb-blink 0.9s steps(2, start) infinite; }
+
+@keyframes rasoi-slide-in {
+  from { transform: translateX(28px); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.nb-rasoi-in {
+  animation: rasoi-slide-in 0.22s cubic-bezier(0.2, 1.1, 0.4, 1) both;
+}
+
+/* Unmistakable keyboard focus ring (even when controls suppress default outline) */
+:focus-visible {
+  outline: 3px solid var(--ink) !important;
+  outline-offset: 2px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ink) !important;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-loading,
+  .nb-stamp,
+  .nb-shake,
+  .nb-blink,
+  .nb-rasoi-in,
+  .animate-pulse {
+    animation: none !important;
+  }
+  .nb-press,
+  .nb-press:hover,
+  .nb-press:active {
+    transition: none !important;
+    transform: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

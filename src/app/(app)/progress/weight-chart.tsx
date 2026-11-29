@@ -117,8 +117,8 @@ export function WeightChart({
                 setHover(null);
               }}
               aria-pressed={range === r.key}
-              className={`px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide transition-colors ${
-                range === r.key ? "bg-neutral-900 text-white" : "text-neutral-500 hover:bg-amber-50"
+              className={`min-h-[36px] px-3 py-1.5 text-xs font-extrabold uppercase tracking-wide transition-colors ${
+                range === r.key ? "bg-neutral-900 text-white" : "text-neutral-700 hover:bg-amber-50"
               }`}
             >
               {r.label}
@@ -167,25 +167,18 @@ export function WeightChart({
               viewBox={`0 0 ${W} ${H}`}
               className="w-full touch-pan-y select-none"
               role="img"
-              aria-label="Weight trend"
+              aria-label="Weight trend chart"
               onPointerMove={onPointer}
               onPointerDown={onPointer}
               onPointerLeave={() => setHover(null)}
             >
-              <defs>
-                <linearGradient id="wg-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#059669" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#059669" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-
               {/* Horizontal grid + y labels */}
               {geom.yTicks.map((tick) => {
                 const y = PAD.t + (1 - (tick - geom.min) / geom.span) * (H - PAD.t - PAD.b);
                 return (
                   <g key={tick}>
                     <line x1={PAD.l} x2={W - PAD.r} y1={y} y2={y} stroke="#e5e5e5" strokeWidth="1" />
-                    <text x={PAD.l - 8} y={y + 3} textAnchor="end" className="fill-neutral-400 text-[10px] font-bold">
+                    <text x={PAD.l - 8} y={y + 3} textAnchor="end" className="fill-neutral-600 text-[10px] font-bold">
                       {tick}
                     </text>
                   </g>
@@ -201,7 +194,7 @@ export function WeightChart({
                       x2={W - PAD.r}
                       y1={PAD.t + (1 - (targetKg - geom.min) / geom.span) * (H - PAD.t - PAD.b)}
                       y2={PAD.t + (1 - (targetKg - geom.min) / geom.span) * (H - PAD.t - PAD.b)}
-                      stroke="#f59e0b"
+                      stroke="#d97706"
                       strokeWidth="1.5"
                       strokeDasharray="6 5"
                     />
@@ -209,7 +202,7 @@ export function WeightChart({
                       x={W - PAD.r}
                       y={PAD.t + (1 - (targetKg - geom.min) / geom.span) * (H - PAD.t - PAD.b) - 5}
                       textAnchor="end"
-                      className="fill-amber-600 text-[10px] font-bold"
+                      className="fill-amber-700 text-[10px] font-bold"
                     >
                       target {targetKg} kg
                     </text>
@@ -219,16 +212,17 @@ export function WeightChart({
                     x={W - PAD.r}
                     y={targetKg < geom.min ? H - PAD.b - 5 : PAD.t + 10}
                     textAnchor="end"
-                    className="fill-amber-600 text-[10px] font-bold"
+                    className="fill-amber-700 text-[10px] font-bold"
                   >
                     {targetKg < geom.min ? "↓" : "↑"} target {targetKg} kg
                   </text>
                 ))}
 
-              {/* Area + raw line */}
+              {/* Flat neobrutalist area tint (no gradient) + raw line */}
               <polygon
                 points={`${PAD.l},${H - PAD.b} ${geom.xs.map((x, i) => `${x},${geom.ys[i]}`).join(" ")} ${geom.xs[geom.xs.length - 1]},${H - PAD.b}`}
-                fill="url(#wg-fill)"
+                fill="#d1fae5"
+                fillOpacity="0.45"
               />
               <polyline
                 points={geom.xs.map((x, i) => `${x},${geom.ys[i]}`).join(" ")}
@@ -268,16 +262,15 @@ export function WeightChart({
                   key={p.date}
                   cx={geom.xs[i]}
                   cy={geom.ys[i]}
-                  r={hover === i ? 5.5 : 3}
-                  fill="#059669"
-                  stroke="#fff"
-                  strokeWidth={hover === i ? 2 : 1}
+                  r={hover === i ? 6 : 3.5}
+                  fill={hover === i ? "#fde047" : "#059669"}
+                  stroke={hover === i ? "#111111" : "#ffffff"}
+                  strokeWidth={hover === i ? 2.5 : 1}
                   tabIndex={0}
                   role="img"
                   aria-label={`${fullLabel(p.date)}: ${p.kg} kg`}
                   onFocus={() => setHover(i)}
                   onBlur={() => setHover(null)}
-                  style={{ outline: "none" }}
                 />
               ))}
 
@@ -288,7 +281,7 @@ export function WeightChart({
                   x={geom.xs[i]}
                   y={H - 8}
                   textAnchor={i === 0 ? "start" : i === visible.length - 1 ? "end" : "middle"}
-                  className="fill-neutral-400 text-[10px] font-bold"
+                  className="fill-neutral-600 text-[10px] font-bold"
                 >
                   {dayLabel(visible[i].date)}
                 </text>
@@ -304,7 +297,7 @@ export function WeightChart({
                   transform: "translate(-50%, -118%)",
                 }}
               >
-                <p className="text-[9px] font-extrabold uppercase tracking-widest text-neutral-400">
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">
                   {fullLabel(hovered.date)}
                 </p>
                 <p className="text-sm font-extrabold text-neutral-900">
@@ -336,13 +329,32 @@ export function WeightChart({
                 { label: "Highest", value: `${stats.max} kg` },
               ].map((s) => (
                 <div key={s.label} className="border-2 border-neutral-900 bg-white px-2.5 py-1.5 shadow-[2px_2px_0_#111]">
-                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-neutral-400">{s.label}</p>
+                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">{s.label}</p>
                   <p className="text-sm font-extrabold text-neutral-900">{s.value}</p>
                 </div>
               ))}
             </div>
           )}
-          <p className="mt-2 text-[10px] text-neutral-400">
+          <div className="sr-only">
+            <table>
+              <caption>Recent weigh-in history</caption>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Weight (kg)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.slice(-14).map((p) => (
+                  <tr key={p.date}>
+                    <td>{fullLabel(p.date)}</td>
+                    <td>{p.kg} kg</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[11px] text-neutral-500">
             Hover or tap the line · {visible.length} of {points.length} logs shown · gaps are missed weigh-ins, not
             straight-line averages.
           </p>
