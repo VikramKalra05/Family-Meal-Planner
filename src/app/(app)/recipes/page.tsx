@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireFullProfile } from "@/lib/profile";
 import type { Recipe, RecipeNutrition } from "@/lib/db-types";
+import { isMissingSchemaError, safeDbError } from "@/lib/errors";
 import { RecipesBrowser, type RecipeCardData } from "./recipes-browser";
 
 export const instant = false;
@@ -23,13 +24,15 @@ export default async function RecipesPage() {
 
   // Fail loudly — a silent empty grid looks like data loss.
   if (error) {
-    const needsMediaMigration = error.message.includes("recipe_media");
+    const needsMediaMigration = isMissingSchemaError(error, "recipe_media");
     return (
       <div className="space-y-4">
         <h1 className="text-lg font-semibold tracking-tight">Recipes</h1>
         <div className="rounded-none border border-amber-300 bg-amber-50 p-6">
           <p className="text-sm font-semibold text-amber-900">Couldn&apos;t load recipes</p>
-          <p className="mt-1 font-mono text-xs text-amber-800">{error.message}</p>
+          <p className="mt-1 font-mono text-xs text-amber-800">
+            {safeDbError(error, "Could not load recipes right now — please refresh.", "recipes.list")}
+          </p>
           {needsMediaMigration && (
             <p className="mt-3 text-xs text-amber-800">
               Run <code className="rounded bg-white px-1.5 py-0.5">supabase/migrations/0004_recipe_media.sql</code>{" "}

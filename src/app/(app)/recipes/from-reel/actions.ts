@@ -24,6 +24,8 @@ import { computeRecipeNutrition } from "@/lib/nutrition/recipe";
 import { defaultUnitFor } from "@/lib/food";
 import { requireFullProfile } from "@/lib/profile";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
+import { safeDbError } from "@/lib/errors";
+import { insertRecipeMedia } from "@/lib/recipe-media";
 import { createClient } from "@/lib/supabase/server";
 
 export type DraftResult =
@@ -43,8 +45,12 @@ export async function draftRecipeFromUrl(input: {
     return { ok: false, error: rateLimited(10, 60 * 60 * 1000) };
   }
 
-  const urlCheck = z.string().url().safeParse(input.url);
-  if (!urlCheck.success) return { ok: false, error: "Paste a valid URL (Instagram reel, YouTube short, blog post…)" };
+  const urlCheck = z
+    .string()
+    .url()
+    .refine((v) => /^https?:\/\//i.test(v), "Only http(s) URLs are allowed")
+    .safeParse(input.url);
+  if (!urlCheck.success) return { ok: false, error: "Paste a valid http(s) URL (Instagram reel, YouTube short, blog post…)" };
 
   // Gather everything the post will give us: og/meta, then the Instagram
   // embed-caption fallback (works even when the main page is a login wall),
@@ -134,20 +140,34 @@ export async function importDraftRecipe(draftInput: DraftRecipe & { source_url?:
   ];
 
   if (unknownNames.length > 0) {
+    if (unknownNames.length > 15) {
+      return { error: "Too many unknown ingredients at once — keep custom items to 15 or fewer." };
+    }
+    if (!checkRate(`reel-import:${profile.id}`, 10, 60 * 60 * 1000)) {
+      return { error: rateLimited(10, 60 * 60 * 1000) };
+    }
     const provider = await resolveProvider();
     if (!provider) return { error: "No AI provider configured — needed to estimate unknown ingredients." };
 
-    const estimated = await Promise.all(
-      unknownNames.map(async (name) => {
-        const est = await chatJson(
-          provider,
-          estimatedIngredientSchema,
-          estimateMessages({ name }),
-          { maxTokens: 1200, feature: "ingredient_estimate" },
-        );
-        return { name, est };
-      }),
-    );
+    let estimated: { name: string; est: z.infer<typeof estimatedIngredientSchema> }[];
+    try {
+      estimated = await Promise.all(
+        unknownNames.map(async (name) => {
+          const est = await chatJson(
+            provider,
+            estimatedIngredientSchema,
+            estimateMessages({ name }),
+            { maxTokens: 1200, feature: "ingredient_estimate" },
+          );
+          return { name, est };
+        }),
+      );
+    } catch (e) {
+      if (e instanceof ProviderNotConfiguredError || e instanceof ProviderError) {
+        return { error: e.message };
+      }
+      return { error: "Could not estimate custom ingredient nutrition — try again." };
+    }
     const estByLower = new Map(estimated.map((e) => [e.name, e.est]));
 
     const { data: createdRows, error: insErr } = await supabase
@@ -168,7 +188,7 @@ export async function importDraftRecipe(draftInput: DraftRecipe & { source_url?:
         }),
       )
       .select("id, name, category, kcal_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g, fiber_per_100g");
-    if (insErr) return { error: insErr.message };
+    if (insErr) return { error: safeDbError(insErr, "Could not save custom ingredients", "fromReel.import.ingredients") };
     for (const row of createdRows ?? []) {
       byLower.set(row.name.toLowerCase(), row);
     }
@@ -231,7 +251,7 @@ export async function importDraftRecipe(draftInput: DraftRecipe & { source_url?:
     })
     .select("id")
     .single();
-  if (recipeErr) return { error: recipeErr.message };
+  if (recipeErr) return { error: safeDbError(recipeErr, "Could not save recipe", "fromReel.import.recipe") };
 
   const { error: itemsErr } = await supabase.from("recipe_items").insert(
     resolvedItems.map((r) => ({
@@ -243,7 +263,7 @@ export async function importDraftRecipe(draftInput: DraftRecipe & { source_url?:
       note: r.note,
     })),
   );
-  if (itemsErr) return { error: itemsErr.message };
+  if (itemsErr) return { error: safeDbError(itemsErr, "Could not save recipe ingredients", "fromReel.import.items") };
 
   const { error: nutErr } = await supabase.from("recipe_nutrition").insert({
     recipe_id: createdRecipe.id,
@@ -254,15 +274,21 @@ export async function importDraftRecipe(draftInput: DraftRecipe & { source_url?:
     fiber_g: nutrition.fiberG,
     method: "computed",
   });
-  if (nutErr) return { error: nutErr.message };
+  if (nutErr) return { error: safeDbError(nutErr, "Could not save recipe nutrition", "fromReel.import.nutrition") };
 
   if (draft.source_url) {
-    await supabase.from("recipe_media").insert({
-      recipe_id: createdRecipe.id,
-      kind: "video",
-      url: draft.source_url,
-      label: "Original post",
-    });
+    await insertRecipeMedia(
+      supabase,
+      [
+        {
+          recipe_id: createdRecipe.id,
+          kind: "video",
+          url: draft.source_url,
+          label: "Original post",
+        },
+      ],
+      profile.household_id,
+    );
   }
 
   revalidatePath("/recipes");

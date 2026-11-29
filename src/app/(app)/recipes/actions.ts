@@ -15,6 +15,8 @@ import {
 import { computeRecipeNutrition } from "@/lib/nutrition/recipe";
 import { defaultUnitFor } from "@/lib/food";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
+import { safeDbError } from "@/lib/errors";
+import { deleteRecipeMedia, insertRecipeMedia } from "@/lib/recipe-media";
 import { requireFullProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import type { IngredientOption } from "./types";
@@ -75,7 +77,7 @@ export async function createCustomIngredient(input: {
     })
     .select("id, name")
     .single();
-  if (error) return { error: error.message };
+  if (error) return { error: safeDbError(error, "Could not save ingredient", "recipes.createCustomIngredient") };
   return { id: created.id, name: created.name };
 }
 
@@ -159,7 +161,13 @@ const recipePayloadSchema = z.object({
 function parsePayload(formData: FormData) {
   const raw = formData.get("payload");
   if (typeof raw !== "string") return { ok: false as const, error: "Missing form payload" };
-  const parsed = recipePayloadSchema.safeParse(JSON.parse(raw));
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(raw);
+  } catch {
+    return { ok: false as const, error: "Invalid form payload" };
+  }
+  const parsed = recipePayloadSchema.safeParse(decoded);
   if (!parsed.success) {
     return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid recipe" };
   }
@@ -182,7 +190,7 @@ export async function createRecipe(
     .from("ingredients")
     .select("id, name, kcal_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g, fiber_per_100g")
     .in("id", v.items.map((i) => i.id));
-  if (ingErr) return { error: ingErr.message };
+  if (ingErr) return { error: safeDbError(ingErr, "Could not load ingredients", "recipes.createRecipe.ingredients") };
   const byId = new Map((ingredients ?? []).map((i) => [i.id, i]));
 
   const missing = v.items.filter((i) => !byId.has(i.id));
@@ -207,7 +215,7 @@ export async function createRecipe(
     })
     .select("id")
     .single();
-  if (insertErr) return { error: insertErr.message };
+  if (insertErr) return { error: safeDbError(insertErr, "Could not create recipe", "recipes.createRecipe.insert") };
 
   const { error: itemsErr } = await supabase.from("recipe_items").insert(
     v.items.map((i) => ({
@@ -219,7 +227,7 @@ export async function createRecipe(
       note: i.note ?? null,
     })),
   );
-  if (itemsErr) return { error: itemsErr.message };
+  if (itemsErr) return { error: safeDbError(itemsErr, "Could not save recipe ingredients", "recipes.createRecipe.items") };
 
   const nutrition = computeRecipeNutrition(
     v.items.map((i) => {
@@ -248,13 +256,15 @@ export async function createRecipe(
     fiber_g: nutrition.fiberG,
     method: "computed",
   });
-  if (nutErr) return { error: nutErr.message };
+  if (nutErr) return { error: safeDbError(nutErr, "Could not save recipe nutrition", "recipes.createRecipe.nutrition") };
 
   if (v.media.length > 0) {
-    const { error: mediaErr } = await supabase.from("recipe_media").insert(
+    const { error: mediaErr } = await insertRecipeMedia(
+      supabase,
       v.media.map((m) => ({ recipe_id: created.id, kind: m.kind, url: m.url, label: m.label ?? null })),
+      profile.household_id,
     );
-    if (mediaErr) return { error: mediaErr.message };
+    if (mediaErr) return { error: safeDbError(mediaErr, "Could not save recipe media", "recipes.createRecipe.media") };
   }
 
   revalidatePath("/recipes");
@@ -280,16 +290,20 @@ export async function updateRecipe(
     .from("recipes")
     .select("id, owner_id")
     .eq("id", recipeId.data)
+    .eq("owner_id", profile.id)
     .maybeSingle();
-  if (!existing) return { error: "Recipe not found" };
-  if (existing.owner_id !== profile.id) return { error: "You can only edit your own recipes" };
+  if (!existing) return { error: "Recipe not found or you cannot edit it" };
 
   const { data: ingredients, error: ingErr } = await supabase
     .from("ingredients")
     .select("id, name, kcal_per_100g, protein_per_100g, carbs_per_100g, fat_per_100g, fiber_per_100g")
     .in("id", v.items.map((i) => i.id));
-  if (ingErr) return { error: ingErr.message };
+  if (ingErr) return { error: safeDbError(ingErr, "Could not load ingredients", "recipes.updateRecipe.ingredients") };
   const byId = new Map((ingredients ?? []).map((i) => [i.id, i]));
+
+  // Validate all ingredient IDs exist BEFORE deleting existing items or media.
+  const missing = v.items.filter((i) => !byId.has(i.id));
+  if (missing.length > 0) return { error: "Unknown ingredient selected" };
 
   const { error: updateErr } = await supabase
     .from("recipes")
@@ -304,15 +318,18 @@ export async function updateRecipe(
       image_url: v.image_url ?? null,
       notes: v.notes ?? null,
     })
-    .eq("id", recipeId.data);
-  if (updateErr) return { error: updateErr.message };
+    .eq("id", recipeId.data)
+    .eq("owner_id", profile.id);
+  if (updateErr) return { error: safeDbError(updateErr, "Could not update recipe", "recipes.updateRecipe.update") };
 
-  await supabase.from("recipe_media").delete().eq("recipe_id", recipeId.data);
+  await deleteRecipeMedia(supabase, { recipe_id: recipeId.data }, profile.household_id);
   if (v.media.length > 0) {
-    const { error: mediaErr } = await supabase.from("recipe_media").insert(
+    const { error: mediaErr } = await insertRecipeMedia(
+      supabase,
       v.media.map((m) => ({ recipe_id: recipeId.data, kind: m.kind, url: m.url, label: m.label ?? null })),
+      profile.household_id,
     );
-    if (mediaErr) return { error: mediaErr.message };
+    if (mediaErr) return { error: safeDbError(mediaErr, "Could not save recipe media", "recipes.updateRecipe.media") };
   }
 
   await supabase.from("recipe_items").delete().eq("recipe_id", recipeId.data);
@@ -326,7 +343,7 @@ export async function updateRecipe(
       note: i.note ?? null,
     })),
   );
-  if (itemsErr) return { error: itemsErr.message };
+  if (itemsErr) return { error: safeDbError(itemsErr, "Could not save recipe ingredients", "recipes.updateRecipe.items") };
 
   const nutrition = computeRecipeNutrition(
     v.items.map((i) => {
@@ -358,7 +375,7 @@ export async function updateRecipe(
       method: "computed",
       computed_at: new Date().toISOString(),
     });
-  if (nutErr) return { error: nutErr.message };
+  if (nutErr) return { error: safeDbError(nutErr, "Could not save recipe nutrition", "recipes.updateRecipe.nutrition") };
 
   revalidatePath("/recipes");
   revalidatePath(`/recipes/${recipeId.data}`);
@@ -372,41 +389,46 @@ const tagMediaSchema = z.object({
   label: z.string().trim().max(80).optional().nullable(),
 });
 
-/** Quick media tagging straight from the recipe page — any member who can
- *  see the recipe can tag (collaborative watch-later, per RLS). */
+/** Quick media tagging straight from the recipe page — scoped to the caller's household. */
 export async function tagRecipeMedia(formData: FormData): Promise<void> {
-  await requireFullProfile();
+  const profile = await requireFullProfile();
   const parsed = tagMediaSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return;
   const supabase = await createClient();
-  await supabase.from("recipe_media").insert({
-    recipe_id: parsed.data.recipe_id,
-    kind: parsed.data.kind,
-    url: parsed.data.url,
-    label: parsed.data.label || null,
-  });
+  await insertRecipeMedia(
+    supabase,
+    [
+      {
+        recipe_id: parsed.data.recipe_id,
+        kind: parsed.data.kind,
+        url: parsed.data.url,
+        label: parsed.data.label || null,
+      },
+    ],
+    profile.household_id,
+  );
   revalidatePath(`/recipes/${parsed.data.recipe_id}`);
 }
 
 export async function untagRecipeMedia(formData: FormData): Promise<void> {
-  await requireFullProfile();
+  const profile = await requireFullProfile();
   const parsed = z
     .object({ mediaId: z.string().uuid(), recipeId: z.string().uuid() })
     .safeParse(Object.fromEntries(formData));
   if (!parsed.success) return;
   const supabase = await createClient();
-  await supabase.from("recipe_media").delete().eq("id", parsed.data.mediaId);
+  await deleteRecipeMedia(supabase, { id: parsed.data.mediaId }, profile.household_id);
   revalidatePath(`/recipes/${parsed.data.recipeId}`);
 }
 
 export async function deleteRecipe(formData: FormData): Promise<void> {
-  await requireFullProfile();
+  const profile = await requireFullProfile();
   const recipeId = z.string().uuid().safeParse(formData.get("recipe_id"));
   if (!recipeId.success) return;
 
   const supabase = await createClient();
-  // RLS: delete allowed only for own recipes.
-  await supabase.from("recipes").delete().eq("id", recipeId.data);
+  // Defense in depth alongside RLS: restrict delete to caller's own recipes.
+  await supabase.from("recipes").delete().eq("id", recipeId.data).eq("owner_id", profile.id);
   revalidatePath("/recipes");
   redirect("/recipes");
 }

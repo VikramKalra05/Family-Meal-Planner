@@ -12,6 +12,7 @@ import {
 } from "@/lib/nutrition/types";
 import { createClient } from "@/lib/supabase/server";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
+import { isMissingSchemaError, safeDbError } from "@/lib/errors";
 
 export type ActionState = { error: string | null };
 
@@ -93,7 +94,7 @@ export async function saveProfile(_prev: ActionState, formData: FormData): Promi
     targets_version: (current?.targets_version ?? 0) + 1,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: safeDbError(error, "Could not save profile", "onboarding.saveProfile") };
   revalidatePath("/", "layout");
   return { error: null };
 }
@@ -114,18 +115,35 @@ export async function createHousehold(_prev: ActionState, formData: FormData): P
     return { error: rateLimited(5, 24 * 60 * 60 * 1000) };
   }
 
-  const { data: household, error: insertErr } = await supabase
-    .from("households")
-    .insert({ name: name.data, created_by: user.id })
-    .select("id")
-    .single();
-  if (insertErr) return { error: insertErr.message };
+  // Prefer the security-definer RPC (migration 0018) which atomically binds
+  // household_id & owner role without allowing client PostgREST manipulation.
+  const { error: rpcErr } = await supabase.rpc("create_household_for_me", {
+    p_name: name.data,
+  });
+  if (rpcErr) {
+    if (!isMissingSchemaError(rpcErr, "create_household_for_me")) {
+      if (rpcErr.code === "42501" && rpcErr.message?.includes("already belong")) {
+        return { error: "You already belong to a household" };
+      }
+      if (rpcErr.code === "P0002") {
+        return { error: "Complete your profile first" };
+      }
+      return { error: safeDbError(rpcErr, "Could not create household", "onboarding.createHousehold") };
+    }
 
-  const { error: updateErr } = await supabase
-    .from("profiles")
-    .update({ household_id: household.id, role: "owner" })
-    .eq("id", user.id);
-  if (updateErr) return { error: updateErr.message };
+    const { data: household, error: insertErr } = await supabase
+      .from("households")
+      .insert({ name: name.data, created_by: user.id })
+      .select("id")
+      .single();
+    if (insertErr) return { error: safeDbError(insertErr, "Could not create household", "onboarding.createHousehold.legacy") };
+
+    const { error: updateErr } = await supabase
+      .from("profiles")
+      .update({ household_id: household.id, role: "owner" })
+      .eq("id", user.id);
+    if (updateErr) return { error: safeDbError(updateErr, "Could not join created household", "onboarding.createHousehold.legacyUpdate") };
+  }
 
   revalidatePath("/", "layout");
   redirect("/");
@@ -150,20 +168,38 @@ export async function joinHousehold(_prev: ActionState, formData: FormData): Pro
     .safeParse(formData.get("code"));
   if (!code.success) return { error: code.error.issues[0]?.message ?? "Enter a valid invite code" };
 
-  // RLS blocks direct lookup of households you don't belong to; the
-  // security-definer RPC resolves a valid code to exactly one id.
-  const { data: householdId, error: rpcErr } = await supabase.rpc(
-    "household_id_for_invite_code",
-    { code: code.data },
+  // Prefer the security-definer RPC (migration 0018) which resolves invite code
+  // and assigns membership inside a single transaction.
+  const { data: joinedHouseholdId, error: joinRpcErr } = await supabase.rpc(
+    "join_household_by_code",
+    { p_code: code.data },
   );
-  if (rpcErr) return { error: rpcErr.message };
-  if (!householdId) return { error: "No household found for that code" };
+  if (joinRpcErr) {
+    if (!isMissingSchemaError(joinRpcErr, "join_household_by_code")) {
+      if (joinRpcErr.code === "42501" && joinRpcErr.message?.includes("already belong")) {
+        return { error: "You already belong to a household" };
+      }
+      if (joinRpcErr.code === "P0002") {
+        return { error: "Complete your profile first" };
+      }
+      return { error: safeDbError(joinRpcErr, "Could not join household", "onboarding.joinHousehold") };
+    }
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ household_id: householdId, role: "member" })
-    .eq("id", user.id);
-  if (error) return { error: error.message };
+    const { data: householdId, error: rpcErr } = await supabase.rpc(
+      "household_id_for_invite_code",
+      { code: code.data },
+    );
+    if (rpcErr) return { error: safeDbError(rpcErr, "Could not verify invite code", "onboarding.joinHousehold.legacyRpc") };
+    if (!householdId) return { error: "No household found for that code" };
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({ household_id: householdId, role: "member" })
+      .eq("id", user.id);
+    if (error) return { error: safeDbError(error, "Could not join household", "onboarding.joinHousehold.legacyUpdate") };
+  } else if (!joinedHouseholdId) {
+    return { error: "No household found for that code" };
+  }
 
   revalidatePath("/", "layout");
   redirect("/");
