@@ -41,3 +41,18 @@ export const MEMBER_LABEL_RE = /\bMember-[A-Z0-9]+\b/g;
 export function labelFor(map: Map<string, string>, id: string): string {
   return map.get(id) ?? "Unknown member";
 }
+
+/**
+ * Resolve a safe non-PII label ("You", "Member-A", or everyoneLabel) for tool
+ * responses sent back to the LLM / saved in chat history. Never returns display_name.
+ */
+export function targetMemberAlias(
+  members: MemberLabelInput[],
+  selfId: string,
+  targetMemberId: string | null | undefined,
+  everyoneLabel = "the family",
+): string {
+  if (!targetMemberId) return everyoneLabel;
+  const map = memberLabels(members, selfId);
+  return map.get(targetMemberId) ?? "household member";
+}

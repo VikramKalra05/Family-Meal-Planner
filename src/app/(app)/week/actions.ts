@@ -26,7 +26,9 @@ import { weekTargets } from "@/lib/gym/fuel";
  */
 export async function generateWeekAction(formData: FormData): Promise<void> {
   const profile = await requireFullProfile();
-  const weekStart = mondayOf(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(formData.get("weekStart")));
+  const ws = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(formData.get("weekStart"));
+  if (!ws.success) return;
+  const weekStart = mondayOf(ws.data);
   const supabase = await createClient();
 
   const { plannerRecipes, members } = await loadPlanData(profile);
@@ -242,7 +244,9 @@ export async function setEntryStatusAction(formData: FormData): Promise<void> {
 /** Aggregates the week's plan − pantry into the household shopping list. */
 export async function buildShoppingListAction(formData: FormData): Promise<void> {
   const profile = await requireFullProfile();
-  const weekStart = mondayOf(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(formData.get("weekStart")));
+  const ws = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(formData.get("weekStart"));
+  if (!ws.success) return;
+  const weekStart = mondayOf(ws.data);
   const supabase = await createClient();
 
   const { data: plan } = await supabase
@@ -287,9 +291,10 @@ export async function buildShoppingListAction(formData: FormData): Promise<void>
 
 export async function toggleShoppingItemAction(formData: FormData): Promise<void> {
   const profile = await requireFullProfile();
-  const weekStart = mondayOf(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(formData.get("weekStart")));
+  const ws = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).safeParse(formData.get("weekStart"));
   const index = z.coerce.number().int().min(0).safeParse(formData.get("index"));
-  if (!index.success) return;
+  if (!ws.success || !index.success) return;
+  const weekStart = mondayOf(ws.data);
 
   const supabase = await createClient();
   const { data: list } = await supabase
@@ -304,6 +309,10 @@ export async function toggleShoppingItemAction(formData: FormData): Promise<void
   if (!items[index.data]) return;
   items[index.data].checked = !items[index.data].checked;
 
-  await supabase.from("shopping_lists").update({ items }).eq("id", list.id);
+  await supabase
+    .from("shopping_lists")
+    .update({ items })
+    .eq("id", list.id)
+    .eq("household_id", profile.household_id!);
   revalidatePath("/shopping");
 }

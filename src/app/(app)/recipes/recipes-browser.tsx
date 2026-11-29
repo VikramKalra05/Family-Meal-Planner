@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { Recipe, RecipeNutrition } from "@/lib/db-types";
 import { healthScore, healthTags, type HealthTag } from "@/lib/nutrition/health";
 import { dishEmoji, parseMediaUrl, placeholderGradient, recipeSearchLinks } from "@/lib/media";
+import { safeHttpUrl } from "@/lib/security";
 
 export interface RecipeCardData extends Recipe {
   recipe_nutrition: RecipeNutrition | null;
@@ -74,11 +75,13 @@ const selectCls =
   "rounded-none border-2 border-neutral-900 bg-white px-3 py-2 text-xs font-medium text-neutral-700 transition focus:shadow-[3px_3px_0_#111] focus:outline-none";
 
 function cardArt(r: RecipeCardData): string | null {
-  if (r.image_url) return r.image_url;
+  const direct = safeHttpUrl(r.image_url);
+  if (direct) return direct;
   const image = r.media.find((m) => m.kind === "image");
-  if (image) return image.url;
+  const safeImg = safeHttpUrl(image?.url);
+  if (safeImg) return safeImg;
   const video = r.media.find((m) => m.kind === "video");
-  if (video) return parseMediaUrl(video.url).thumbnailUrl;
+  if (video) return safeHttpUrl(parseMediaUrl(video.url).thumbnailUrl);
   return null;
 }
 

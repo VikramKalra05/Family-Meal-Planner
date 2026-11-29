@@ -63,7 +63,13 @@ export default async function FamilyPage() {
 
       <section className="rounded-none border-2 border-neutral-900 bg-white shadow-[4px_4px_0_#111]">
         <div className="border-b-2 border-neutral-900 bg-yellow-300 px-4 py-2 text-sm font-extrabold uppercase tracking-wide">
-          Members · invite code <span className="font-mono">{household?.invite_code}</span>
+          {profile.role !== "staff" && household?.invite_code ? (
+            <>
+              Members · invite code <span className="font-mono">{household.invite_code}</span>
+            </>
+          ) : (
+            "Members"
+          )}
         </div>
         <ul className="divide-y-2 divide-dashed divide-neutral-200">
           {members.map((m) => (

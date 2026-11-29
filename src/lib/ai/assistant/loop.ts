@@ -8,6 +8,7 @@ import {
   type ResolvedProvider,
 } from "@/lib/ai/provider";
 import { decryptSecret } from "@/lib/crypto";
+import { safeDbError } from "@/lib/errors";
 import { istDateISO, istHour, parseDateHint } from "@/lib/date";
 import { buildContextSnapshot } from "./context";
 import { systemMessage } from "./prompt";
@@ -115,7 +116,7 @@ export async function loadThread(profileId: string, conversationId: string): Pro
     .limit(HISTORY_WINDOW);
   // Fail loudly: an unreadable history table must surface, never present as
   // an innocent empty thread.
-  if (error) return { messages: [], error: error.message };
+  if (error) return { messages: [], error: safeDbError(error, "Could not load conversation history", "assistant.loadThread") };
   return { messages: ((data ?? []) as StoredMessage[]).reverse(), error: null };
 }
 

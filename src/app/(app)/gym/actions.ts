@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireFullProfile } from "@/lib/profile";
+import { safeDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { istDateISO } from "@/lib/date";
 import { GYM_EQUIPMENT } from "@/data/gym-equipment";
@@ -102,7 +103,7 @@ async function createInactiveProgram(
       .single();
     if (dayError || !programDay) {
       await cleanup();
-      return { error: dayError?.message ?? "Could not create day" };
+      return { error: dayError ? safeDbError(dayError, "Could not create training day", "gym.createProgram.day") : "Could not create day" };
     }
 
     if (day.exercises.length > 0) {
@@ -119,7 +120,7 @@ async function createInactiveProgram(
       );
       if (exercisesError) {
         await cleanup();
-        return { error: exercisesError.message };
+        return { error: safeDbError(exercisesError, "Could not add program exercises", "gym.createProgram.exercises") };
       }
     }
   }
@@ -141,7 +142,7 @@ async function activateProgram(
     .maybeSingle();
   if (readError) {
     await supabase.from("programs").delete().eq("id", newProgramId).eq("member_id", profileId);
-    return readError.message;
+    return safeDbError(readError, "Could not load active program", "gym.activateProgram.read");
   }
   if (current?.id === newProgramId) return null;
 
@@ -149,23 +150,25 @@ async function activateProgram(
     const { error: deactivateError } = await supabase
       .from("programs")
       .update({ is_active: false })
-      .eq("id", current.id);
+      .eq("id", current.id)
+      .eq("member_id", profileId);
     if (deactivateError) {
       await supabase.from("programs").delete().eq("id", newProgramId).eq("member_id", profileId);
-      return deactivateError.message;
+      return safeDbError(deactivateError, "Could not switch program", "gym.activateProgram.deactivate");
     }
   }
 
   const { error: activateError } = await supabase
     .from("programs")
     .update({ is_active: true })
-    .eq("id", newProgramId);
+    .eq("id", newProgramId)
+    .eq("member_id", profileId);
   if (activateError) {
     if (current) {
-      await supabase.from("programs").update({ is_active: true }).eq("id", current.id);
+      await supabase.from("programs").update({ is_active: true }).eq("id", current.id).eq("member_id", profileId);
     }
     await supabase.from("programs").delete().eq("id", newProgramId).eq("member_id", profileId);
-    return activateError.message;
+    return safeDbError(activateError, "Could not activate program", "gym.activateProgram.activate");
   }
   return null;
 }
@@ -261,7 +264,7 @@ export async function saveGymSetup(
     },
     { onConflict: "member_id" },
   );
-  if (gymError) return { error: gymError.message, ok: null };
+  if (gymError) return { error: safeDbError(gymError, "Could not save gym setup", "gym.saveSetup"), ok: null };
 
   // Build the replacement as inactive, then swap atomically. A failed build
   // leaves the current program active instead of stranding the member.
@@ -560,7 +563,7 @@ export async function saveMeasurement(
     },
     { onConflict: "member_id,measured_on" },
   );
-  if (error) return { error: error.message, ok: null };
+  if (error) return { error: safeDbError(error, "Could not save measurement", "gym.addMeasurement"), ok: null };
   revalidatePath("/gym/progress");
   return { error: null, ok: "Measurement saved." };
 }
@@ -730,7 +733,7 @@ export async function addCustomExercise(
     pattern: parsed.data.pattern,
     instructions: parsed.data.instructions ?? null,
   });
-  if (error) return { error: error.message, ok: null };
+  if (error) return { error: safeDbError(error, "Could not add custom exercise", "gym.addCustomExercise"), ok: null };
   revalidatePath("/gym/exercises");
   return { error: null, ok: "Custom exercise added." };
 }

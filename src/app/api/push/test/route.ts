@@ -31,6 +31,7 @@ export async function POST() {
     });
     return NextResponse.json(result);
   } catch (err) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    if (process.env.NODE_ENV !== "test") console.error("[push.test]", err);
+    return NextResponse.json({ error: "Could not send test push notification." }, { status: 500 });
   }
 }

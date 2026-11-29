@@ -5,6 +5,16 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { DatePicker } from "@/components/date-picker";
 
+const ALLOWED_MIME_EXT: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+};
+const ALLOWED_EXTS = new Set(["jpg", "jpeg", "png", "webp", "heic", "heif"]);
+
 const input =
   "w-full rounded-none border-2 border-neutral-900 bg-white px-2 py-1.5 text-sm focus:shadow-[2px_2px_0_#111] focus:outline-none";
 
@@ -21,6 +31,13 @@ export function PhotoUpload({ memberId, today }: { memberId: string; today: stri
       setError("Pick a photo first.");
       return;
     }
+    const rawExt = file.name.split(".").pop()?.toLowerCase() || "";
+    const mimeExt = ALLOWED_MIME_EXT[file.type.toLowerCase()];
+    const ext = mimeExt ?? (!file.type && ALLOWED_EXTS.has(rawExt) ? (rawExt === "jpeg" ? "jpg" : rawExt) : null);
+    if (!ext) {
+      setError("Unsupported image format — use JPG, PNG, WebP, or HEIC.");
+      return;
+    }
     if (file.size > 8 * 1024 * 1024) {
       setError("Keep it under 8 MB.");
       return;
@@ -31,7 +48,6 @@ export function PhotoUpload({ memberId, today }: { memberId: string; today: stri
     const form = new FormData(event.currentTarget);
     const takenOn = String(form.get("takenOn") || today);
     const pose = String(form.get("pose") || "front");
-    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
     const id =
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
@@ -41,10 +57,10 @@ export function PhotoUpload({ memberId, today }: { memberId: string; today: stri
 
     const { error: uploadError } = await supabase.storage
       .from("progress-photos")
-      .upload(path, file, { contentType: file.type, upsert: false });
+      .upload(path, file, { contentType: file.type || `image/${ext === "jpg" ? "jpeg" : ext}`, upsert: false });
     if (uploadError) {
       setBusy(false);
-      setError(uploadError.message);
+      setError("Could not upload photo — check format (JPG/PNG/WebP/HEIC) and size (under 8 MB).");
       return;
     }
 
@@ -57,7 +73,7 @@ export function PhotoUpload({ memberId, today }: { memberId: string; today: stri
     if (insertError) {
       await supabase.storage.from("progress-photos").remove([path]);
       setBusy(false);
-      setError(insertError.message);
+      setError("Could not save photo record. Please try again.");
       return;
     }
 

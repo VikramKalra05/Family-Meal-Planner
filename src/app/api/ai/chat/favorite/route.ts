@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
+import { safeDbError } from "@/lib/errors";
 
 const bodySchema = z.object({
   provider_id: z.string().uuid(),
@@ -61,7 +62,7 @@ export async function POST(req: Request) {
     .update({ favorite_models: [...favorites] })
     .eq("id", body.data.provider_id)
     .eq("user_id", profile.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: safeDbError(error, "Could not update favorite model", "ai.favorite") }, { status: 500 });
 
   return NextResponse.json({ ok: true, favorites: [...favorites] });
 }

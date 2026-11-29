@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
+import { safeDbError } from "@/lib/errors";
 import { isAllowedPushEndpoint } from "@/lib/security";
 
 const subscriptionSchema = z.object({
@@ -48,7 +49,12 @@ export async function POST(req: Request) {
     },
     { onConflict: "endpoint" },
   );
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    return NextResponse.json(
+      { error: safeDbError(error, "Could not save notification subscription.", "push.subscribe") },
+      { status: 500 },
+    );
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -69,6 +75,11 @@ export async function DELETE(req: Request) {
     .delete()
     .eq("member_id", user.id)
     .eq("endpoint", parsed.data.endpoint);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    return NextResponse.json(
+      { error: safeDbError(error, "Could not remove notification subscription.", "push.unsubscribe") },
+      { status: 500 },
+    );
+  }
   return NextResponse.json({ ok: true });
 }

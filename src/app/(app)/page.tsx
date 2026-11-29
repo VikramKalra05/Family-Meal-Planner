@@ -40,7 +40,13 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const [householdRes, todayLogRes, latestLogRes, logsRes] = await Promise.all([
     supabase.from("households").select("*").eq("id", profile.household_id!).single(),
     supabase.from("weight_logs").select("weight_kg").eq("member_id", profile.id).eq("logged_on", today).maybeSingle(),
-    supabase.from("weight_logs").select("weight_kg, logged_on").order("logged_on", { ascending: false }).limit(1).maybeSingle(),
+    supabase
+      .from("weight_logs")
+      .select("weight_kg, logged_on")
+      .eq("member_id", profile.id)
+      .order("logged_on", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
     supabase
       .from("intake_logs")
       .select("id, logged_on, slot, description, kcal, protein_g, carbs_g, fat_g, fiber_g, source, created_at")

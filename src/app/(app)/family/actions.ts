@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireFullProfile } from "@/lib/profile";
+import { safeDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
 export type FamilyActionState = { error: string | null; ok: string | null };
@@ -14,7 +15,7 @@ export async function sendMessageAction(
   const profile = await requireFullProfile();
   const parsed = z
     .object({
-      toMember: z.string().optional().or(z.literal("")), // "" = whole family
+      toMember: z.string().uuid("Select a valid recipient").optional().or(z.literal("")), // "" = whole family
       kind: z.enum(["suggestion", "instruction"]),
       title: z.string().trim().min(2, "Title is required").max(80),
       body: z.string().trim().min(2, "Message is required").max(600),
@@ -23,15 +24,26 @@ export async function sendMessageAction(
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid message", ok: null };
 
   const supabase = await createClient();
+  const toMember = parsed.data.toMember || null;
+  if (toMember) {
+    const { data: recipient } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("id", toMember)
+      .eq("household_id", profile.household_id!)
+      .maybeSingle();
+    if (!recipient) return { error: "Selected recipient is not in this household.", ok: null };
+  }
+
   const { error } = await supabase.from("messages").insert({
     household_id: profile.household_id!,
     from_member: profile.id,
-    to_member: parsed.data.toMember || null,
+    to_member: toMember,
     kind: parsed.data.kind,
     title: parsed.data.title,
     body: parsed.data.body,
   });
-  if (error) return { error: error.message, ok: null };
+  if (error) return { error: safeDbError(error, "Could not send note", "family.sendMessage"), ok: null };
 
   revalidatePath("/family");
   return { error: null, ok: "Sent" };

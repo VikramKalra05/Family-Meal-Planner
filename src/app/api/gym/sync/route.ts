@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { checkRate } from "@/lib/rate-limit";
+import { safeDbError } from "@/lib/errors";
 
 /**
  * Batch endpoint for the offline queue. The client writes to IndexedDB first
@@ -13,6 +14,10 @@ import { checkRate } from "@/lib/rate-limit";
  */
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoTimestamp = z
+  .string()
+  .max(40)
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid ISO timestamp");
 
 const plateSchema = z.object({
   label: z.string().min(1).max(20),
@@ -33,7 +38,7 @@ const setPayload = z.object({
   is_warmup: z.boolean().default(false),
   is_pr: z.boolean().default(false),
   notes: z.string().max(300).nullable().optional(),
-  client_updated_at: z.string().max(40).optional(),
+  client_updated_at: isoTimestamp.optional(),
 });
 
 const sessionPayload = z.object({
@@ -41,8 +46,8 @@ const sessionPayload = z.object({
   session_date: isoDate,
   status: z.enum(["in_progress", "completed", "skipped"]).default("in_progress"),
   notes: z.string().max(1000).nullable().optional(),
-  ended_at: z.string().max(40).nullable().optional(),
-  client_updated_at: z.string().max(40).optional(),
+  ended_at: isoTimestamp.nullable().optional(),
+  client_updated_at: isoTimestamp.optional(),
 });
 
 const mutation = z.discriminatedUnion("kind", [
@@ -50,13 +55,13 @@ const mutation = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("set_delete"),
     id: z.string().uuid(),
-    data: z.object({ client_updated_at: z.string().max(40).optional() }).optional(),
+    data: z.object({ client_updated_at: isoTimestamp.optional() }).optional(),
   }),
   z.object({ kind: z.literal("session_upsert"), id: z.string().uuid(), data: sessionPayload }),
   z.object({
     kind: z.literal("session_complete"),
     id: z.string().uuid(),
-    data: z.object({ ended_at: z.string().max(40).optional() }),
+    data: z.object({ ended_at: isoTimestamp.optional() }),
   }),
 ]);
 
@@ -173,7 +178,7 @@ export async function POST(request: Request) {
           },
           { onConflict: "id" },
         );
-        results.push(error ? { id: m.id, ok: false, error: error.message } : { id: m.id, ok: true });
+        results.push(error ? { id: m.id, ok: false, error: safeDbError(error, "Could not save set", "gym.sync.set_upsert") } : { id: m.id, ok: true });
       } else if (m.kind === "set_delete") {
         const { data: existing } = await supabase
           .from("set_logs")
@@ -193,7 +198,7 @@ export async function POST(request: Request) {
           })
           .eq("id", m.id)
           .eq("member_id", userId);
-        results.push(error ? { id: m.id, ok: false, error: error.message } : { id: m.id, ok: true });
+        results.push(error ? { id: m.id, ok: false, error: safeDbError(error, "Could not delete set", "gym.sync.set_delete") } : { id: m.id, ok: true });
       } else if (m.kind === "session_upsert") {
         if (m.data.program_day_id && !(await ownsProgramDay(m.data.program_day_id))) {
           results.push({ id: m.id, ok: false, error: "Unknown program day" });
@@ -235,7 +240,7 @@ export async function POST(request: Request) {
           },
           { onConflict: "id" },
         );
-        results.push(error ? { id: m.id, ok: false, error: error.message } : { id: m.id, ok: true });
+        results.push(error ? { id: m.id, ok: false, error: safeDbError(error, "Could not save workout session", "gym.sync.session_upsert") } : { id: m.id, ok: true });
       } else {
         const { error } = await supabase
           .from("workout_sessions")
@@ -246,10 +251,11 @@ export async function POST(request: Request) {
           })
           .eq("id", m.id)
           .eq("member_id", userId);
-        results.push(error ? { id: m.id, ok: false, error: error.message } : { id: m.id, ok: true });
+        results.push(error ? { id: m.id, ok: false, error: safeDbError(error, "Could not complete session", "gym.sync.session_complete") } : { id: m.id, ok: true });
       }
     } catch (err) {
-      results.push({ id: m.id, ok: false, error: err instanceof Error ? err.message : "Sync failed" });
+      if (process.env.NODE_ENV !== "test") console.error("[gym.sync]", m.kind, err);
+      results.push({ id: m.id, ok: false, error: "Sync failed" });
     }
   }
 

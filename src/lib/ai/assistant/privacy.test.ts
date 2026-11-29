@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyAssistantPrivacy } from "./context";
+import { targetMemberAlias } from "./labels";
 
 const snapshot = {
   now: { today: "2026-11-11", today_label: "Wed", time_ist: "14:05", week_start: "2026-11-09" },
@@ -70,5 +71,23 @@ describe("applyAssistantPrivacy", () => {
     const minimal = { now: { today: "2026-11-11" }, me: { role: "owner" } };
     const s = applyAssistantPrivacy(minimal, true);
     expect(s).toEqual({ now: { today: "2026-11-11" }, me: { role: "owner" } });
+  });
+});
+
+describe("targetMemberAlias (privacy boundary)", () => {
+  it("never exposes real display names when naming tool targets", () => {
+    const members = [
+      { id: "u-1", display_name: "Priya Sharma" },
+      { id: "u-2", display_name: "Aarav Sharma" },
+    ];
+    const selfAlias = targetMemberAlias(members, "u-1", "u-1");
+    const otherAlias = targetMemberAlias(members, "u-1", "u-2");
+    const sharedAlias = targetMemberAlias(members, "u-1", null, "everyone");
+
+    expect(selfAlias).toBe("You");
+    expect(otherAlias).toBe("Member-A");
+    expect(sharedAlias).toBe("everyone");
+    expect(`${selfAlias} ${otherAlias}`).not.toContain("Priya");
+    expect(`${selfAlias} ${otherAlias}`).not.toContain("Aarav");
   });
 });

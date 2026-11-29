@@ -5,6 +5,7 @@ import { z } from "zod";
 import { calculateTargets } from "@/lib/nutrition/engine";
 import { ageFromDob } from "@/lib/age";
 import { requireFullProfile } from "@/lib/profile";
+import { safeDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { istDateISO } from "@/lib/date";
 
@@ -32,7 +33,7 @@ export async function logWeight(_prev: WeightActionState, formData: FormData): P
     { member_id: profile.id, logged_on: today, weight_kg: kg, source: "manual" },
     { onConflict: "member_id,logged_on" },
   );
-  if (logErr) return { error: logErr.message, ok: null };
+  if (logErr) return { error: safeDbError(logErr, "Could not save weight log", "progress.logWeight"), ok: null };
 
   // Sync profile weight + recalculate targets when the weight moved.
   if (Number(profile.weight_kg) !== kg) {
@@ -52,7 +53,7 @@ export async function logWeight(_prev: WeightActionState, formData: FormData): P
         targets_version: profile.targets_version + 1,
       })
       .eq("id", profile.id);
-    if (profErr) return { error: profErr.message, ok: null };
+    if (profErr) return { error: safeDbError(profErr, "Could not update profile weight", "progress.syncWeight"), ok: null };
   }
 
   revalidatePath("/progress");
@@ -78,7 +79,7 @@ export async function setTargetWeight(
       ...(parsed.data.weighInTime ? { weigh_in_time: parsed.data.weighInTime } : {}),
     })
     .eq("id", profile.id);
-  if (error) return { error: error.message, ok: null };
+  if (error) return { error: safeDbError(error, "Could not save target weight", "progress.setTarget"), ok: null };
 
   revalidatePath("/progress");
   revalidatePath("/");

@@ -7,6 +7,7 @@ import { PortionCalculator, type CalcIngredient, type CalcMember } from "./porti
 import { requireFullProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import { dishEmoji, parseMediaUrl, placeholderGradient, recipeSearchLinks } from "@/lib/media";
+import { safeHttpUrl } from "@/lib/security";
 import { healthTags } from "@/lib/nutrition/health";
 import { servingSize } from "@/lib/nutrition/serving";
 import type { Ingredient, Profile, Recipe, RecipeNutrition } from "@/lib/db-types";
@@ -89,7 +90,7 @@ export default async function RecipeDetailPage({
   const isOwner = r.owner_id === profile.id;
   const searchLinks = recipeSearchLinks(r.title);
 
-  const hero = r.image_url ?? extraImages[0]?.url ?? null;
+  const hero = safeHttpUrl(r.image_url) ?? safeHttpUrl(extraImages[0]?.url) ?? null;
   const tags = r.recipe_nutrition
     ? healthTags({
         kcal: r.recipe_nutrition.kcal,
@@ -185,18 +186,21 @@ export default async function RecipeDetailPage({
           </h2>
           <div className="flex flex-wrap gap-3">
             {videos.map((m) => {
-              const parsed = parseMediaUrl(m.url);
+              const safeUrl = safeHttpUrl(m.url);
+              if (!safeUrl) return null;
+              const parsed = parseMediaUrl(safeUrl);
+              const safeThumb = safeHttpUrl(parsed.thumbnailUrl);
               return (
                 <div key={m.id} className="relative w-44 overflow-hidden rounded-none border-2 border-neutral-900 bg-white shadow-[3px_3px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none">
                 <a
-                  href={m.url}
+                  href={safeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block"
                 >
-                  {parsed.thumbnailUrl ? (
+                  {safeThumb ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={parsed.thumbnailUrl} alt={m.label ?? "video"} className="h-24 w-full object-cover" />
+                    <img src={safeThumb} alt={m.label ?? "video"} className="h-24 w-full object-cover" />
                   ) : (
                     <span className="flex h-24 w-full items-center justify-center bg-yellow-200 text-3xl">▶</span>
                   )}

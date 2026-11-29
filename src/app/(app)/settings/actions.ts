@@ -9,6 +9,7 @@ import { getUser } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
 import { isAllowedAiBaseUrl } from "@/lib/security";
+import { isMissingSchemaError, safeDbError } from "@/lib/errors";
 import { CHAT_LANGUAGE_CODES } from "@/lib/ai/assistant/languages";
 
 export type ProviderActionState = { error: string | null; ok: string | null };
@@ -96,9 +97,11 @@ export async function addAiProvider(
     is_default: (count ?? 0) === 0,
   });
   if (error) {
-    const message = /models|favorite_models/i.test(error.message)
+    const message = /models|favorite_models/i.test(error.message) && isMissingSchemaError(error)
       ? "Model catalogs need migrations 0012 + 0013 — run supabase/migrations/0012_provider_models.sql and 0013_favorite_models.sql in the Supabase SQL editor."
-      : error.message;
+      : error.code === "23505"
+        ? "That label is already used by another provider."
+        : safeDbError(error, "Could not add AI provider", "settings.addProvider");
     return { error: message, ok: null };
   }
 
@@ -121,7 +124,7 @@ export async function saveChatLanguage(
     .from("profiles")
     .update({ chat_language: parsed.data })
     .eq("id", user.id);
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: safeDbError(error, "Could not save reply language", "settings.chatLanguage") };
   revalidatePath("/settings");
   return { ok: true };
 }
@@ -141,13 +144,13 @@ export async function saveAssistantPrivacyMode(
     .eq("id", user.id);
   if (error) {
     // Migration gap: the column doesn't exist yet — name the exact file to run.
-    if (error.message.includes("assistant_privacy_mode")) {
+    if (isMissingSchemaError(error, "assistant_privacy_mode")) {
       return {
         ok: false,
         error: "Privacy mode isn't installed yet — run supabase/migrations/0015_assistant_privacy_mode.sql in the Supabase SQL editor first.",
       };
     }
-    return { ok: false, error: error.message };
+    return { ok: false, error: safeDbError(error, "Could not update privacy mode", "settings.privacyMode") };
   }
   revalidatePath("/settings");
   return { ok: true };
@@ -197,11 +200,12 @@ export async function updateAiProvider(
     .eq("id", v.id)
     .eq("user_id", user.id);
   if (error) {
-    const message = error.message.includes("duplicate")
-      ? "That label is already used by another provider."
-      : /models|favorite_models/i.test(error.message)
-        ? "Model catalogs need migrations 0012 + 0013 — run supabase/migrations/0012_provider_models.sql and 0013_favorite_models.sql in the Supabase SQL editor."
-        : error.message;
+    const message =
+      error.code === "23505" || error.message.includes("duplicate")
+        ? "That label is already used by another provider."
+        : /models|favorite_models/i.test(error.message) && isMissingSchemaError(error)
+          ? "Model catalogs need migrations 0012 + 0013 — run supabase/migrations/0012_provider_models.sql and 0013_favorite_models.sql in the Supabase SQL editor."
+          : safeDbError(error, "Could not update AI provider", "settings.updateProvider");
     return { error: message, ok: null };
   }
 
@@ -210,13 +214,22 @@ export async function updateAiProvider(
   redirect("/settings");
 }
 
-export async function setDefaultAiProvider(formData: FormData): Promise<void> {  const user = await getUser();
+export async function setDefaultAiProvider(formData: FormData): Promise<void> {
+  const user = await getUser();
   const id = z.string().uuid().safeParse(formData.get("id"));
   if (!user || !id.success) return;
 
   const supabase = await createClient();
+  const { data: target } = await supabase
+    .from("ai_providers")
+    .select("id")
+    .eq("id", id.data)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (!target) return;
+
   await supabase.from("ai_providers").update({ is_default: false }).eq("user_id", user.id);
-  await supabase.from("ai_providers").update({ is_default: true }).eq("id", id.data).eq("user_id", user.id);
+  await supabase.from("ai_providers").update({ is_default: true }).eq("id", target.id).eq("user_id", user.id);
   revalidatePath("/settings");
 }
 

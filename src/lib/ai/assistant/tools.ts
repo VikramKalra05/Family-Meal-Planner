@@ -20,7 +20,9 @@ import { ageFromDob } from "@/lib/age";
 import { healthTags } from "@/lib/nutrition/health";
 import { weightTrend, progressPct, projectTargetDate } from "@/lib/weight";
 import { istDateISO, istHour } from "@/lib/date";
-import { memberLabels } from "./labels";
+import { safeDbError } from "@/lib/errors";
+import { deleteRecipeMedia, insertRecipeMedia } from "@/lib/recipe-media";
+import { memberLabels, targetMemberAlias } from "./labels";
 import { chatJson, ProviderError, type ResolvedProvider } from "@/lib/ai/provider";
 import { MEAL_PARSE_SYSTEM, intakeDescription, mealParseSchema, type MealParseItem } from "@/lib/ai/meal-parse";
 import { importDraftRecipe } from "@/app/(app)/recipes/from-reel/actions";
@@ -119,6 +121,7 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
           .from("weekly_plans")
           .select("plan_entries(id, slot, member_id, member_portions, status, recipes(title, recipe_nutrition(kcal, protein_g)))")
           .eq("household_id", profile.household_id!)
+          .eq("plan_entries.entry_date", today)
           .lte("week_start", today)
           .gte("week_start", new Date(Date.parse(today) - 6 * 86400000).toISOString().slice(0, 10))
           .maybeSingle(),
@@ -497,15 +500,16 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
         return { ok: false, message: `No member with that alias — query_family lists the exact aliases (e.g. "Member-A")` };
       }
       const member: PlannerMember = eater ?? sharedDiet(members);
+      const memberAlias = eater ? (labels.get(eater.id) ?? "household member") : "the family";
       const usedTitles = new Set<string>();
       const picks = candidatesFor(plannerRecipes, member, action.slot as SlotKey, usedTitles, 6)
         .filter((c) => action.max_kcal == null || c.recipe.kcal <= action.max_kcal)
         .slice(0, 6);
       return {
         ok: true,
-        message: `Picked ${action.slot} ideas for ${member.name}`,
+        message: `Picked ${action.slot} ideas for ${memberAlias}`,
         data: {
-          for_whom: member.name,
+          for_whom: memberAlias,
           suggestions: picks.map((c) => ({
             recipe_id: c.recipe.id,
             title: c.recipe.title,
@@ -590,7 +594,7 @@ async function recalcTargets(
   };
   if (opts.weightKg != null) patch.weight_kg = kg;
   const { error } = await supabase.from("profiles").update(patch).eq("id", profile.id);
-  return error?.message ?? null;
+  return error ? safeDbError(error, "Could not update nutrition targets", "assistant.recalcTargets") : null;
 }
 
 export async function executeMutationAction(
@@ -668,7 +672,7 @@ export async function executeMutationAction(
           source: "ai_chat",
         })),
       );
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not log meal photo items", "assistant.log_photo_meal") };
       const when = date === istDateISO() ? "" : ` on ${date}`;
       return {
         ok: true,
@@ -682,7 +686,7 @@ export async function executeMutationAction(
       const { error } = await supabase
         .from("weight_logs")
         .upsert({ member_id: profile.id, logged_on: today, weight_kg: kg, source: "manual" }, { onConflict: "member_id,logged_on" });
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not save weight log", "assistant.log_weight") };
 
       if (Number(profile.weight_kg) !== kg) {
         const { targets, breakdown } = calculateTargets({
@@ -779,8 +783,13 @@ export async function executeMutationAction(
       const slot = entry.slot as SlotKey;
       const eater = entry.member_id ? allMembers.find((m) => m.id === entry.member_id) : sharedDiet(allMembers);
       if (!eater) return { ok: false, message: "Could not determine who eats that meal." };
+      const eaterAlias = targetMemberAlias(
+        (memberRows ?? []).map((m) => ({ id: m.id, display_name: m.display_name })),
+        profile.id,
+        entry.member_id,
+      );
       if (!isRecipeSafeFor(candidate, eater)) {
-        return { ok: false, message: `“${candidate.title}” is not safe for ${eater.name} (diet/allergy rules) — pick another dish.` };
+        return { ok: false, message: `“${candidate.title}” is not safe for ${eaterAlias} (diet/allergy rules) — pick another dish.` };
       }
 
       const targets = entry.member_id ? allMembers.filter((m) => m.id === entry.member_id) : allMembers;
@@ -797,7 +806,7 @@ export async function executeMutationAction(
         .from("plan_entries")
         .update({ recipe_id: action.new_recipe_id, servings_base: Math.round(totalPortions * 100) / 100, member_portions: memberPortions })
         .eq("id", action.entry_id);
-      return { ok: true, message: `Swapped the ${slot} dish to “${candidate.title}” — portions re-scaled for ${eater.name}.` };
+      return { ok: true, message: `Swapped the ${slot} dish to “${candidate.title}” — portions re-scaled for ${eaterAlias}.` };
     }
 
     case "mark_eaten": {
@@ -835,7 +844,7 @@ export async function executeMutationAction(
 
     case "remove_plan_entry": {
       const { error } = await supabase.from("plan_entries").delete().eq("id", action.entry_id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not remove planned meal", "assistant.remove_plan_entry") };
       return { ok: true, message: "Removed that planned meal." };
     }
 
@@ -846,13 +855,17 @@ export async function executeMutationAction(
         quantity: action.quantity,
         unit: action.unit,
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not add pantry item", "assistant.add_pantry_item") };
       return { ok: true, message: `Added ${action.name} (${action.quantity} ${action.unit}) to the pantry.` };
     }
 
     case "remove_pantry_item": {
-      const { error } = await supabase.from("pantry_items").delete().eq("id", action.pantry_item_id);
-      if (error) return { ok: false, message: error.message };
+      const { error } = await supabase
+        .from("pantry_items")
+        .delete()
+        .eq("id", action.pantry_item_id)
+        .eq("household_id", profile.household_id!);
+      if (error) return { ok: false, message: safeDbError(error, "Could not remove pantry item", "assistant.remove_pantry_item") };
       return { ok: true, message: "Removed that pantry item." };
     }
 
@@ -933,7 +946,7 @@ export async function executeMutationAction(
         title: action.title,
         body: action.body,
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not send message", "assistant.send_message") };
       return { ok: true, message: `${action.kind === "instruction" ? "Instruction" : "Suggestion"} sent to ${toLabel}.` };
     }
 
@@ -945,20 +958,26 @@ export async function executeMutationAction(
           ...(action.target_weight_kg != null ? { target_weight_kg: action.target_weight_kg } : {}),
         })
         .eq("id", profile.id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not update reminder goal", "assistant.set_weigh_in_reminder") };
       return { ok: true, message: "Weigh-in goal updated." };
     }
 
     case "tag_recipe_media": {
       const { data: recipe } = await supabase.from("recipes").select("id, title").eq("id", action.recipe_id).maybeSingle();
       if (!recipe) return { ok: false, message: "That recipe was not found." };
-      const { error } = await supabase.from("recipe_media").insert({
-        recipe_id: action.recipe_id,
-        kind: action.kind,
-        url: action.url,
-        label: action.label ?? null,
-      });
-      if (error) return { ok: false, message: error.message };
+      const { error } = await insertRecipeMedia(
+        supabase,
+        [
+          {
+            recipe_id: action.recipe_id,
+            kind: action.kind,
+            url: action.url,
+            label: action.label ?? null,
+          },
+        ],
+        profile.household_id,
+      );
+      if (error) return { ok: false, message: safeDbError(error, "Could not save media link", "assistant.tag_recipe_media") };
       return { ok: true, message: `Tagged a ${action.kind} on “${recipe.title}”.` };
     }
 
@@ -977,7 +996,7 @@ export async function executeMutationAction(
         fiber_g: action.fiber_g ?? null,
         source: "manual",
       });
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not log food item", "assistant.add_intake_item") };
       return { ok: true, message: `Logged ${action.description} (${Math.round(action.kcal)} kcal) to ${slot} on ${date}.` };
     }
 
@@ -1005,7 +1024,7 @@ export async function executeMutationAction(
         .update(patch)
         .eq("id", action.item_id)
         .eq("member_id", profile.id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not update logged item", "assistant.update_intake_item") };
       return { ok: true, message: `Updated “${action.description ?? existing.description ?? "the item"}”.` };
     }
 
@@ -1022,7 +1041,7 @@ export async function executeMutationAction(
         .delete()
         .eq("id", action.item_id)
         .eq("member_id", profile.id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not delete logged item", "assistant.delete_intake_item") };
       return { ok: true, message: `Deleted “${item.description ?? "item"}” (${Math.round(Number(item.kcal))} kcal).` };
     }
 
@@ -1035,7 +1054,7 @@ export async function executeMutationAction(
         .eq("logged_on", date);
       if (action.slot) selectQuery = selectQuery.eq("slot", action.slot);
       const { data: rows, error: readError } = await selectQuery;
-      if (readError) return { ok: false, message: readError.message };
+      if (readError) return { ok: false, message: safeDbError(readError, "Could not load intake items", "assistant.reset_intake_day.read") };
       if (!rows || rows.length === 0) {
         return { ok: true, message: `Nothing was logged on ${date}${action.slot ? ` (${action.slot})` : ""}.` };
       }
@@ -1044,7 +1063,7 @@ export async function executeMutationAction(
         .delete()
         .in("id", rows.map((r) => r.id))
         .eq("member_id", profile.id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not clear day items", "assistant.reset_intake_day.delete") };
       return {
         ok: true,
         message: `Cleared ${rows.length} item${rows.length === 1 ? "" : "s"} from ${date}${action.slot ? ` (${action.slot})` : ""}.`,
@@ -1066,10 +1085,7 @@ export async function executeMutationAction(
         .delete()
         .eq("id", existing.id)
         .eq("member_id", profile.id);
-      if (error) return { ok: false, message: error.message };
-
-      // Keep profile.weight_kg on the newest remaining log so targets still
-      // follow the body rather than a deleted weigh-in.
+      if (error) return { ok: false, message: safeDbError(error, "Could not delete weigh-in", "assistant.delete_weight_log") };
       const { data: latest } = await supabase
         .from("weight_logs")
         .select("weight_kg")
@@ -1099,7 +1115,7 @@ export async function executeMutationAction(
         .delete()
         .eq("id", recipe.id)
         .eq("owner_id", profile.id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not delete recipe", "assistant.delete_recipe") };
       return { ok: true, message: `Deleted “${recipe.title}”.` };
     }
 
@@ -1110,8 +1126,8 @@ export async function executeMutationAction(
         .eq("id", action.media_id)
         .maybeSingle();
       if (!media) return { ok: false, message: "That saved link was not found." };
-      const { error } = await supabase.from("recipe_media").delete().eq("id", action.media_id);
-      if (error) return { ok: false, message: error.message };
+      const { error } = await deleteRecipeMedia(supabase, { id: action.media_id }, profile.household_id);
+      if (error) return { ok: false, message: safeDbError(error, "Could not remove saved link", "assistant.untag_recipe_media") };
       return { ok: true, message: `Removed that saved ${media.kind}.` };
     }
 
@@ -1131,8 +1147,12 @@ export async function executeMutationAction(
       }
       items.push({ name, display, checked: false });
       if (list) {
-        const { error } = await supabase.from("shopping_lists").update({ items }).eq("id", list.id);
-        if (error) return { ok: false, message: error.message };
+        const { error } = await supabase
+          .from("shopping_lists")
+          .update({ items })
+          .eq("id", list.id)
+          .eq("household_id", profile.household_id!);
+        if (error) return { ok: false, message: safeDbError(error, "Could not update shopping list", "assistant.add_shopping_item") };
       } else {
         const { error } = await supabase.from("shopping_lists").insert({
           household_id: profile.household_id!,
@@ -1140,7 +1160,7 @@ export async function executeMutationAction(
           items,
           status: "open",
         });
-        if (error) return { ok: false, message: error.message };
+        if (error) return { ok: false, message: safeDbError(error, "Could not create shopping list", "assistant.add_shopping_item.create") };
       }
       return { ok: true, message: `Added “${action.item_name}” (${display}) to the shopping list.` };
     }
@@ -1161,8 +1181,12 @@ export async function executeMutationAction(
       );
       if (index === -1) return { ok: false, message: `No list item matches “${action.item_name}”.` };
       const [removed] = items.splice(index, 1);
-      const { error } = await supabase.from("shopping_lists").update({ items }).eq("id", list.id);
-      if (error) return { ok: false, message: error.message };
+      const { error } = await supabase
+        .from("shopping_lists")
+        .update({ items })
+        .eq("id", list.id)
+        .eq("household_id", profile.household_id!);
+      if (error) return { ok: false, message: safeDbError(error, "Could not update shopping list", "assistant.remove_shopping_item") };
       return { ok: true, message: `Removed “${removed.display === "1 unit" ? removed.name : `${removed.name} (${removed.display})`}” from the list.` };
     }
 
@@ -1177,8 +1201,9 @@ export async function executeMutationAction(
       const { error } = await supabase
         .from("pantry_items")
         .update({ quantity: action.quantity, updated_at: new Date().toISOString() })
-        .eq("id", item.id);
-      if (error) return { ok: false, message: error.message };
+        .eq("id", item.id)
+        .eq("household_id", profile.household_id!);
+      if (error) return { ok: false, message: safeDbError(error, "Could not update pantry item", "assistant.set_pantry_quantity") };
       return { ok: true, message: `Set ${item.name} to ${action.quantity} ${item.unit}.` };
     }
 
@@ -1192,7 +1217,7 @@ export async function executeMutationAction(
       if (action.weigh_in_time != null) patch.weigh_in_time = action.weigh_in_time;
 
       const { error } = await supabase.from("profiles").update(patch).eq("id", profile.id);
-      if (error) return { ok: false, message: error.message };
+      if (error) return { ok: false, message: safeDbError(error, "Could not update preferences", "assistant.update_profile_prefs") };
       const recalculated = action.goal != null || action.activity_level != null;
       if (recalculated) {
         const recalcError = await recalcTargets(supabase, profile, {

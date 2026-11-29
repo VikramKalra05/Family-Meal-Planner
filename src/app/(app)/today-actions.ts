@@ -6,6 +6,7 @@ import { chatJson, resolveProvider, ProviderError } from "@/lib/ai/provider";
 import { candidatesFor, type PlannerMember, type SlotKey } from "@/lib/planner";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
 import { requireFullProfile } from "@/lib/profile";
+import { safeDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { istDateISO, istHour, isDiaryDateISO, parseDateHint } from "@/lib/date";
 import {
@@ -385,7 +386,7 @@ async function confirmAiLog(memberId: string, formData: FormData): Promise<Intak
       .update({ slot: draft.toSlot, logged_on: draft.toDate })
       .eq("id", draft.rowId)
       .eq("member_id", memberId);
-    if (error) return { error: error.message, ok: null, draft };
+    if (error) return { error: safeDbError(error, "Could not move logged food item", "today.move"), ok: null, draft };
 
     revalidatePath("/");
     const when = (date: string) => (date === todayISO() ? "today" : date);
@@ -416,7 +417,7 @@ async function confirmAiLog(memberId: string, formData: FormData): Promise<Intak
       source: "ai_chat",
     })),
   );
-  if (error) return { error: error.message, ok: null, draft };
+  if (error) return { error: safeDbError(error, "Could not log meal items", "today.saveDraft"), ok: null, draft };
 
   revalidatePath("/");
   const when = date === todayISO() ? "" : ` on ${date}`;

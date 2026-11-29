@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireFullProfile } from "@/lib/profile";
+import { safeDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { isDiaryDateISO } from "@/lib/date";
 
@@ -65,7 +66,7 @@ export async function addIntakeItem(
     fiber_g: v.fiberG,
     source: "manual",
   });
-  if (error) return fail(error.message);
+  if (error) return fail(safeDbError(error, "Could not save food entry", "intake.add"));
 
   revalidateDiary();
   return done(`Added ${v.description} (${Math.round(v.kcal)} kcal)`);
@@ -101,7 +102,7 @@ export async function updateIntakeItem(
     .eq("member_id", profile.id)
     .select("id")
     .maybeSingle();
-  if (error) return fail(error.message);
+  if (error) return fail(safeDbError(error, "Could not update food entry", "intake.update"));
   if (!data) return fail("That entry was not found");
 
   revalidateDiary();
@@ -138,7 +139,7 @@ export async function clearIntakeDay(
     .eq("logged_on", parsed.data.date);
   if (parsed.data.slot) query = query.eq("slot", parsed.data.slot);
   const { error, count } = await query;
-  if (error) return fail(error.message);
+  if (error) return fail(safeDbError(error, "Could not clear day items", "intake.clear"));
 
   revalidateDiary();
   if (!count) return done("Nothing was logged on that day");
