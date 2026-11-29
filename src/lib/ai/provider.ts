@@ -3,6 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { getUser } from "@/lib/profile";
 import { decryptSecret } from "@/lib/crypto";
 import { isAllowedAiBaseUrl } from "@/lib/security";
+import {
+  readTextLimited,
+  ResponseTooLargeError,
+  safeFetch,
+  UnsafeUrlError,
+} from "@/lib/safe-fetch";
 import { normalizeUsage } from "./tokens";
 import { recordAiUsage } from "./usage-store";
 
@@ -143,26 +149,43 @@ export async function chatComplete(
   const onExternalAbort = () => controller.abort();
   opts.signal?.addEventListener("abort", onExternalAbort);
   try {
-    const res = await fetch(`${provider.baseUrl}/chat/completions`, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${provider.apiKey}`,
-        ...opencodeSessionHeaders(provider.baseUrl, provider.id ?? `fmp-demo-${provider.model}`),
-      },
-      body: JSON.stringify({
-        model: provider.model,
-        messages,
-        temperature: opts.temperature ?? 0.4,
-        max_tokens: opts.maxTokens ?? 2000,
-        ...(opts.json ? { response_format: { type: "json_object" } } : {}),
-      }),
-    });
+    let res: Response;
+    try {
+      res = await safeFetch(
+        `${provider.baseUrl}/chat/completions`,
+        {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${provider.apiKey}`,
+            ...opencodeSessionHeaders(provider.baseUrl, provider.id ?? `fmp-demo-${provider.model}`),
+          },
+          body: JSON.stringify({
+            model: provider.model,
+            messages,
+            temperature: opts.temperature ?? 0.4,
+            max_tokens: opts.maxTokens ?? 2000,
+            ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+          }),
+        },
+        { allowLocalInDev: true, maxRedirects: 2 },
+      );
+    } catch (err) {
+      if (err instanceof UnsafeUrlError) {
+        throw new ProviderError(
+          "This provider's base URL is not allowed — use a public http(s) endpoint in Settings.",
+        );
+      }
+      throw err;
+    }
 
     if (!res.ok) {
       // Never echo the key back, even if the provider echoes headers.
-      const body = (await res.text().catch(() => "")).replaceAll(provider.apiKey, "•••");
+      const body = (await readTextLimited(res, 64 * 1024, "truncate").catch(() => "")).replaceAll(
+        provider.apiKey,
+        "•••",
+      );
       if (res.status === 401 || res.status === 403) {
         throw new ProviderError(`Provider rejected the API key (${res.status}). Check it in Settings.`);
       }
@@ -184,7 +207,16 @@ export async function chatComplete(
       throw new ProviderError(`Provider error ${res.status}: ${body.slice(0, 300)}`);
     }
 
-    const data = (await res.json()) as {
+    let rawJsonText: string;
+    try {
+      rawJsonText = await readTextLimited(res, 4 * 1024 * 1024, "reject");
+    } catch (err) {
+      if (err instanceof ResponseTooLargeError) {
+        throw new ProviderError("Provider response was unexpectedly large.");
+      }
+      throw err;
+    }
+    const data = JSON.parse(rawJsonText) as {
       choices?: {
         message?: { content?: string | { text?: string }[]; reasoning_content?: string };
         finish_reason?: string;
@@ -371,12 +403,16 @@ export async function testProviderCreds(
   // the stable choice when known, otherwise a one-off id for this test.
   const sessionHeaders = opencodeSessionHeaders(endpoint, usageCtx?.providerId ?? crypto.randomUUID());
   async function attempt(body: Record<string, unknown>): Promise<Response> {
-    return fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, ...sessionHeaders },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    return safeFetch(
+      endpoint,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}`, ...sessionHeaders },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+      { allowLocalInDev: true, maxRedirects: 2 },
+    );
   }
 
   try {
@@ -389,7 +425,7 @@ export async function testProviderCreds(
     }
 
     if (!res.ok) {
-      const body = (await res.text().catch(() => "")).replaceAll(apiKey, "•••");
+      const body = (await readTextLimited(res, 64 * 1024, "truncate").catch(() => "")).replaceAll(apiKey, "•••");
       // Reasoning models reject max_tokens (they use max_completion_tokens) —
       // retry once without any token cap before declaring the provider broken.
       if (res.status === 400 && body.includes("max_tokens")) {
@@ -402,7 +438,8 @@ export async function testProviderCreds(
       }
       return { ok: false, error: `HTTP ${res.status}${body ? ` — ${body.slice(0, 160)}` : ""}` };
     }
-    const data = (await res.json()) as { choices?: unknown[]; usage?: unknown };
+    const rawText = await readTextLimited(res, 2 * 1024 * 1024, "reject");
+    const data = JSON.parse(rawText) as { choices?: unknown[]; usage?: unknown };
     if (!data.choices?.length) return { ok: false, error: "Unexpected response shape" };
     if (usageCtx) {
       await recordAiUsage(
@@ -419,6 +456,15 @@ export async function testProviderCreds(
     }
     return { ok: true, latencyMs: Date.now() - started };
   } catch (e) {
+    if (e instanceof UnsafeUrlError) {
+      return {
+        ok: false,
+        error: "That base URL resolves to a restricted address — use a public http(s) endpoint.",
+      };
+    }
+    if (e instanceof ResponseTooLargeError) {
+      return { ok: false, error: "Provider response exceeded safety size limit." };
+    }
     const err = e as Error;
     if (err.name === "AbortError" || err.name === "TimeoutError") {
       return {
@@ -426,6 +472,6 @@ export async function testProviderCreds(
         error: `No response within ${TIMEOUT_MS / 1000}s (tried twice). The endpoint may be slow or the model id may be wrong — try again, and double-check the model in Settings.`,
       };
     }
-    return { ok: false, error: err.message };
+    return { ok: false, error: err.message.replaceAll(apiKey, "•••") };
   }
 }

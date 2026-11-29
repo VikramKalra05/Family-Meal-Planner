@@ -69,7 +69,10 @@ describe("chatComplete — reasoning-model truncation", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   it("retries once with double the budget when reasoning exhausts max_tokens", async () => {
     const bodies: Record<string, unknown>[] = [];
@@ -115,5 +118,21 @@ describe("chatComplete — reasoning-model truncation", () => {
     await expect(chatComplete(provider, [{ role: "user", content: "hi" }], { maxTokens: 500 })).rejects.toBeInstanceOf(
       ProviderError,
     );
+  });
+
+  it("blocks redirect responses targeting private/metadata addresses", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: "http://169.254.169.254/latest/meta-data/" },
+          }),
+      ),
+    );
+
+    await expect(chatComplete(provider, [{ role: "user", content: "hi" }])).rejects.toBeInstanceOf(ProviderError);
   });
 });

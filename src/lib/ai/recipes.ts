@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isSafePublicUrl } from "@/lib/security";
+import { readTextLimited, safeFetch } from "@/lib/safe-fetch";
 
 /** Schemas + prompts shared by the AI features (reel extraction, estimation). */
 
@@ -88,17 +89,20 @@ export async function fetchPageMeta(
 ): Promise<{ title?: string; description?: string } | null> {
   if (!isSafePublicUrl(url)) return null;
   try {
-    const res = await fetch(url, {
-      redirect: "follow",
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36",
-        Accept: "text/html",
+    const res = await safeFetch(
+      url,
+      {
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36",
+          Accept: "text/html",
+        },
       },
-    });
+      { maxRedirects: 3 },
+    );
     if (!res.ok) return null;
-    const html = (await res.text()).slice(0, 200_000);
+    const html = await readTextLimited(res, 200_000, "truncate");
     const pick = (prop: string) => {
       const m =
         html.match(new RegExp(`<meta[^>]+property=["']${prop}["'][^>]+content=["']([^"']+)["']`, "i")) ??
@@ -131,13 +135,16 @@ export async function fetchInstagramCaption(url: string): Promise<string | null>
   const embedUrl = `https://www.instagram.com/p/${shortcode}/embed/captioned/`;
   if (!isSafePublicUrl(embedUrl)) return null;
   try {
-    const res = await fetch(embedUrl, {
-      redirect: "follow",
-      signal: AbortSignal.timeout(8000),
-      headers: UA_HEADERS,
-    });
+    const res = await safeFetch(
+      embedUrl,
+      {
+        signal: AbortSignal.timeout(8000),
+        headers: UA_HEADERS,
+      },
+      { maxRedirects: 3 },
+    );
     if (!res.ok) return null;
-    const html = (await res.text()).slice(0, 300_000);
+    const html = await readTextLimited(res, 300_000, "truncate");
     const capMatch = html.match(/<div class="Caption"[^>]*>([\s\S]*?)<\/div>/);
     const raw = capMatch?.[1] ?? pickMetaDescription(html);
     if (!raw) return null;

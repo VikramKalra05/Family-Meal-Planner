@@ -6,6 +6,12 @@ import { checkRate, rateLimited } from "@/lib/rate-limit";
 import { decryptSecret, } from "@/lib/crypto";
 import { opencodeSessionHeaders } from "@/lib/ai/provider";
 import { isSafePublicUrl } from "@/lib/security";
+import {
+  readTextLimited,
+  ResponseTooLargeError,
+  safeFetch,
+  UnsafeUrlError,
+} from "@/lib/safe-fetch";
 
 const bodySchema = z.object({
   base_url: z
@@ -62,23 +68,35 @@ export async function POST(req: Request) {
 
   const base = body.data.base_url.replace(/\/+$/, "");
   try {
-    const res = await fetch(`${base}/models`, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        ...opencodeSessionHeaders(base, crypto.randomUUID()),
+    const res = await safeFetch(
+      `${base}/models`,
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          ...opencodeSessionHeaders(base, crypto.randomUUID()),
+        },
+        signal: AbortSignal.timeout(10_000),
       },
-      signal: AbortSignal.timeout(10_000),
-    });
+      { allowLocalInDev: false, maxRedirects: 2 },
+    );
     if (!res.ok) {
-      const text = (await res.text().catch(() => "")).replaceAll(apiKey, "•••");
+      const text = (await readTextLimited(res, 32 * 1024, "truncate").catch(() => "")).replaceAll(apiKey, "•••");
       return NextResponse.json(
         { error: `The endpoint returned HTTP ${res.status} for /models${text ? ` — ${text.slice(0, 160)}` : ""}` },
         { status: 502 },
       );
     }
-    const json = (await res.json().catch(() => null)) as
-      | { data?: { id?: string; name?: string }[]; models?: ({ name?: string; id?: string } | string)[] }
-      | null;
+    const rawJson = await readTextLimited(res, 2 * 1024 * 1024, "reject");
+    type ModelsPayload = {
+      data?: { id?: string; name?: string }[];
+      models?: ({ name?: string; id?: string } | string)[];
+    };
+    let json: ModelsPayload | null = null;
+    try {
+      json = JSON.parse(rawJson) as ModelsPayload;
+    } catch {
+      json = null;
+    }
     const ids = new Set<string>();
     for (const entry of json?.data ?? []) {
       if (typeof entry?.id === "string" && entry.id.trim()) ids.add(entry.id.trim());
@@ -95,9 +113,17 @@ export async function POST(req: Request) {
     }
     return NextResponse.json({ models: [...ids].sort((a, b) => a.localeCompare(b)).slice(0, 300) });
   } catch (e) {
-    const msg = (e as Error).name === "TimeoutError" || (e as Error).name === "AbortError"
-      ? "The endpoint took too long to answer /models."
-      : `Could not reach ${(e as Error).message || "the endpoint"}`;
+    if (e instanceof UnsafeUrlError) {
+      return NextResponse.json({ error: "That base URL is not reachable from the server." }, { status: 400 });
+    }
+    if (e instanceof ResponseTooLargeError) {
+      return NextResponse.json({ error: "The endpoint's /models response exceeded the size limit." }, { status: 502 });
+    }
+    const err = e as Error;
+    const msg =
+      err.name === "TimeoutError" || err.name === "AbortError"
+        ? "The endpoint took too long to answer /models."
+        : "Could not reach the endpoint's /models URL.";
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 }
