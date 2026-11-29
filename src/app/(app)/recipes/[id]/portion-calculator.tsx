@@ -70,7 +70,7 @@ export function PortionCalculator({
             <button
               type="button"
               onClick={() => setPortions((p) => Math.max(0.5, Math.round((p - 1) * 2) / 2))}
-              className="h-8 w-8 rounded-none text-lg font-semibold text-neutral-500 hover:bg-neutral-100"
+              className="h-9 w-9 rounded-none text-lg font-semibold text-neutral-600 hover:bg-neutral-100"
               aria-label="Fewer portions"
             >
               −
@@ -79,12 +79,13 @@ export function PortionCalculator({
               type="number" min="0.5" max="50" step="0.5"
               value={portions}
               onChange={(e) => setPortions(Math.min(50, Math.max(0.5, Number(e.target.value) || 1)))}
+              aria-label="Number of portions"
               className="w-14 bg-transparent text-center text-lg font-bold text-neutral-900 focus:shadow-[3px_3px_0_#111] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => setPortions((p) => Math.min(50, Math.round((p + 1) * 2) / 2))}
-              className="h-8 w-8 rounded-none text-lg font-semibold text-neutral-500 hover:bg-neutral-100"
+              className="h-9 w-9 rounded-none text-lg font-semibold text-neutral-600 hover:bg-neutral-100"
               aria-label="More portions"
             >
               +

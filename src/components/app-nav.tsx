@@ -99,7 +99,7 @@ export function AppNav() {
         </p>
         {NAV_GROUPS.map((group) => (
           <div key={group.label} className="mb-1">
-            <p className="px-2 pb-1 pt-2 text-[9px] font-extrabold uppercase tracking-widest text-neutral-400">
+            <p className="px-2 pb-1 pt-2 text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">
               {group.label}
             </p>
             <div className="space-y-1">
@@ -179,7 +179,7 @@ export function AppNav() {
           <div className="fixed inset-x-2 bottom-[70px] z-30 max-h-[70vh] overflow-y-auto border-2 border-neutral-900 bg-white p-3 shadow-[6px_6px_0_#111] md:hidden">
             {NAV_GROUPS.map((group) => (
               <div key={group.label} className="mb-2">
-                <p className="mb-1 px-1 text-[9px] font-extrabold uppercase tracking-widest text-neutral-400">
+                <p className="mb-1 px-1 text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">
                   {group.label}
                 </p>
                 <div className="grid grid-cols-3 gap-2">

@@ -12,11 +12,15 @@ export function ExerciseImage({
   fallback,
   alt,
   className,
+  width = 480,
+  height = 360,
 }: {
   src: string;
   fallback?: string | null;
   alt: string;
   className?: string;
+  width?: number;
+  height?: number;
 }) {
   const [current, setCurrent] = useState(src);
   const [triedFallback, setTriedFallback] = useState(false);
@@ -26,7 +30,10 @@ export function ExerciseImage({
     <img
       src={current}
       alt={alt}
+      width={width}
+      height={height}
       loading="lazy"
+      decoding="async"
       className={className}
       onError={() => {
         if (!triedFallback && fallback) {

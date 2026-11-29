@@ -269,8 +269,9 @@ export function RecipeForm({
                     key={u}
                     type="button"
                     onClick={() => updateItem(idx, { unit: u })}
-                    className={`flex-1 rounded-none py-1.5 text-xs font-medium transition ${
-                      item.unit === u ? "bg-white text-neutral-900" : "text-neutral-400"
+                    aria-label={`Use ${u} units`}
+                    className={`min-h-[36px] min-w-[36px] flex-1 rounded-none py-1.5 text-xs font-medium transition ${
+                      item.unit === u ? "bg-white text-neutral-900" : "text-neutral-600"
                     }`}
                   >
                     {u}
@@ -280,13 +281,14 @@ export function RecipeForm({
               <input
                 value={item.note ?? ""}
                 onChange={(e) => updateItem(idx, { note: e.target.value || null })}
+                aria-label="Ingredient preparation note"
                 placeholder="e.g. frying oil, absorbed"
                 className={input}
               />
               <button
                 type="button"
                 onClick={() => setItems((rows) => rows.filter((_, i) => i !== idx))}
-                className="rounded-none px-2 py-2 text-neutral-300 transition hover:bg-red-50 hover:text-red-500"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-none px-2 py-2 text-neutral-500 transition hover:bg-red-50 hover:text-red-600"
                 aria-label="Remove ingredient"
               >
                 ✕
@@ -333,6 +335,7 @@ export function RecipeForm({
       <Section step="3" title="Method" subtitle="One step per line — they'll be numbered automatically">
         <textarea
           id="steps" name="steps" rows={7} required
+          aria-label="Preparation method steps"
           defaultValue={initial?.steps.join("\n")}
           className={`${input} font-mono text-xs leading-relaxed`}
           placeholder={"Marinate chicken in spiced curd for 2 hours…\nGrill at 220°C for 25 minutes…\nRest, slice and serve with lemon."}
@@ -376,19 +379,21 @@ export function RecipeForm({
                   type="url"
                   value={m.url}
                   onChange={(e) => setMedia((rows) => rows.map((r, i) => (i === idx ? { ...r, url: e.target.value } : r)))}
+                  aria-label="Media link URL"
                   placeholder="https://youtu.be/… or https://instagram.com/reel/…"
                   className={input}
                 />
                 <input
                   value={m.label ?? ""}
                   onChange={(e) => setMedia((rows) => rows.map((r, i) => (i === idx ? { ...r, label: e.target.value || null } : r)))}
+                  aria-label="Media label"
                   placeholder="label — e.g. Chef's original reel"
                   className={input}
                 />
                 <button
                   type="button"
                   onClick={() => setMedia((rows) => rows.filter((_, i) => i !== idx))}
-                  className="rounded-none px-2 py-2 text-neutral-300 transition hover:bg-red-50 hover:text-red-500"
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-none px-2 py-2 text-neutral-500 transition hover:bg-red-50 hover:text-red-600"
                   aria-label="Remove media"
                 >
                   ✕

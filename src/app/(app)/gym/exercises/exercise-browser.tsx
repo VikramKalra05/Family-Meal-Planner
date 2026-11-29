@@ -66,7 +66,7 @@ export function ExerciseBrowser({
           ))}
         </select>
         {availableEquipment.length > 0 && (
-          <label className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wide text-neutral-600">
+          <label className="flex min-h-[38px] cursor-pointer items-center gap-2 border-2 border-neutral-900 bg-white px-3 text-[11px] font-extrabold uppercase tracking-wide text-neutral-800">
             <input
               type="checkbox"
               checked={onlyAvailable}
@@ -76,7 +76,7 @@ export function ExerciseBrowser({
             My equipment only
           </label>
         )}
-        <span className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-400">
+        <span className="text-[11px] font-extrabold uppercase tracking-widest text-neutral-600">
           {filtered.length} results
         </span>
       </div>
@@ -106,26 +106,26 @@ export function ExerciseBrowser({
               <div className="flex items-start justify-between gap-2">
                 <p className="text-sm font-extrabold leading-tight group-hover:underline">{e.name}</p>
                 {e.custom && (
-                  <span className="shrink-0 border-2 border-neutral-900 bg-violet-200 px-1.5 py-0.5 text-[9px] font-extrabold uppercase">
+                  <span className="shrink-0 border-2 border-neutral-900 bg-violet-200 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">
                     Custom
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-[11px] text-neutral-500">
+              <p className="mt-1 text-[11px] text-neutral-600">
                 {MUSCLE_LABELS[e.primary]}
                 {e.secondary.length > 0 && ` · ${e.secondary.map((m) => MUSCLE_LABELS[m]).join(", ")}`}
               </p>
               <div className="mt-2 flex flex-wrap gap-1">
-                <span className="border-2 border-neutral-900 bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold uppercase">
+                <span className="border-2 border-neutral-900 bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">
                   {EQUIPMENT_LABELS[e.equipment]}
                 </span>
                 {needed.length > 0 && availableEquipment.length > 0 && (
-                  <span className="border-2 border-neutral-300 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-neutral-400">
+                  <span className="border-2 border-neutral-500 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-neutral-600">
                     Needs gear
                   </span>
                 )}
               </div>
-              <p className="mt-2 line-clamp-2 text-[11px] leading-snug text-neutral-500">{e.instructions}</p>
+              <p className="mt-2 line-clamp-2 text-[11px] leading-snug text-neutral-600">{e.instructions}</p>
             </Link>
           );
         })}

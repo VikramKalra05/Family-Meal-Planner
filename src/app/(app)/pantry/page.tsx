@@ -49,7 +49,7 @@ export default async function PantryPage() {
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{item.name}</p>
-              <p className="text-[10px] uppercase tracking-wide text-neutral-400">
+              <p className="text-[10px] uppercase tracking-wide text-neutral-500">
                 updated {new Date(item.updated_at).toLocaleDateString("en-IN")}
               </p>
             </div>
@@ -62,12 +62,13 @@ export default async function PantryPage() {
                   min="0"
                   step="0.01"
                   defaultValue={item.quantity}
+                  aria-label={`Quantity for ${item.name}`}
                   className="w-24 rounded-none border-2 border-neutral-900 px-3 py-1.5 text-sm focus:shadow-[3px_3px_0_#111] focus:outline-none"
                 />
-                <span className="w-10 text-xs text-neutral-500">{item.unit}</span>
+                <span className="w-10 text-xs text-neutral-600">{item.unit}</span>
                 <SubmitButton
                   pendingText="Saving…"
-                  className="rounded-none border-2 border-neutral-900 px-3 py-1.5 text-xs font-medium hover:bg-amber-50 disabled:opacity-60"
+                  className="min-h-[38px] rounded-none border-2 border-neutral-900 px-3 py-1.5 text-xs font-medium hover:bg-amber-50 disabled:opacity-60"
                 >
                   Save
                 </SubmitButton>
@@ -77,7 +78,7 @@ export default async function PantryPage() {
                 <SubmitButton
                   pendingText="…"
                   ariaLabel={`Delete ${item.name}`}
-                  className="rounded-none px-2 py-1.5 text-sm text-neutral-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
+                  className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-none px-2 py-1.5 text-sm text-neutral-600 hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
                 >
                   ✕
                 </SubmitButton>

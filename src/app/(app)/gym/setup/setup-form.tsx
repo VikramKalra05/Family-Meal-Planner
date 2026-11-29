@@ -507,7 +507,10 @@ function EquipmentCard({
               key={`${src}-${index}`}
               src={src}
               alt={`${e.name} — photo ${index + 1}`}
+              width={320}
+              height={200}
               loading="lazy"
+              decoding="async"
               draggable={false}
               onError={(event) => {
                 event.currentTarget.src = "/gym-equipment/placeholder.svg";
@@ -523,7 +526,7 @@ function EquipmentCard({
               type="button"
               onClick={() => page(-1)}
               aria-label="Previous photo"
-              className="absolute left-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center border-2 border-neutral-900 bg-white/90 text-xs font-extrabold shadow-[2px_2px_0_#111] transition hover:bg-yellow-200"
+              className="absolute left-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center border-2 border-neutral-900 bg-white/95 text-sm font-extrabold shadow-[2px_2px_0_#111] transition hover:bg-yellow-200"
             >
               ‹
             </button>
@@ -531,7 +534,7 @@ function EquipmentCard({
               type="button"
               onClick={() => page(1)}
               aria-label="Next photo"
-              className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center border-2 border-neutral-900 bg-white/90 text-xs font-extrabold shadow-[2px_2px_0_#111] transition hover:bg-yellow-200"
+              className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center border-2 border-neutral-900 bg-white/95 text-sm font-extrabold shadow-[2px_2px_0_#111] transition hover:bg-yellow-200"
             >
               ›
             </button>

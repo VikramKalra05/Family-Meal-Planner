@@ -32,9 +32,9 @@ const init: IntakeEditState = { error: null, ok: null, ts: 0 };
 
 const field =
   "w-full rounded-none border-2 border-neutral-900 bg-white px-2 py-1.5 text-xs focus:shadow-[2px_2px_0_#111] focus:outline-none disabled:bg-neutral-100";
-const microLabel = "mb-0.5 block text-[9px] font-extrabold uppercase tracking-widest text-neutral-400";
+const microLabel = "mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-neutral-600";
 const smallBtn =
-  "rounded-none border-2 border-neutral-900 bg-white px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-none disabled:opacity-40 disabled:hover:translate-x-0 disabled:hover:translate-y-0 disabled:hover:shadow-[2px_2px_0_#111]";
+  "inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-none border-2 border-neutral-900 bg-white px-2.5 py-1.5 text-[10px] font-extrabold uppercase tracking-wide shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-none disabled:opacity-40 disabled:hover:translate-x-0 disabled:hover:translate-y-0 disabled:hover:shadow-[2px_2px_0_#111]";
 
 const MACROS: { key: MacroKey; label: string; short: string; chip: string; bar: string; text: string }[] = [
   { key: "protein", label: "Protein", short: "P", chip: "bg-lime-200", bar: "bg-lime-500", text: "text-lime-800" },
@@ -239,19 +239,19 @@ export function IntakeDiary({ date, today, items, targets }: DiaryProps) {
                     <div className="min-w-0">
                       <p className="flex min-w-0 items-center gap-1.5 text-sm font-bold text-neutral-900">
                         <span className="truncate">{item.description ?? "Unnamed item"}</span>
-                        <span className="shrink-0 border border-neutral-900 bg-lime-200 px-1 text-[8px] font-extrabold uppercase tracking-wide text-neutral-700">
+                        <span className="shrink-0 border border-neutral-900 bg-lime-200 px-1.5 text-[10px] font-extrabold uppercase tracking-wide text-neutral-800">
                           {SOURCE_LABEL[item.source] ?? item.source}
                         </span>
                       </p>
-                      <p className="mt-0.5 text-[12px] font-semibold tabular-nums text-neutral-500">
+                      <p className="mt-0.5 text-[12px] font-semibold tabular-nums text-neutral-600">
                         <span className="text-emerald-700">P</span> {r1(item.protein_g)}g
-                        <span className="text-neutral-300"> · </span>
+                        <span className="text-neutral-400"> · </span>
                         <span className="text-amber-700">C</span> {r1(item.carbs_g)}g
-                        <span className="text-neutral-300"> · </span>
+                        <span className="text-neutral-400"> · </span>
                         <span className="text-red-700">F</span> {r1(item.fat_g)}g
                         {item.fiber_g != null && (
                           <>
-                            <span className="text-neutral-300"> · </span>
+                            <span className="text-neutral-400"> · </span>
                             <span className="text-violet-700">Fb</span> {r1(item.fiber_g)}g
                           </>
                         )}
@@ -260,7 +260,7 @@ export function IntakeDiary({ date, today, items, targets }: DiaryProps) {
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span className="text-sm font-extrabold tabular-nums text-neutral-900">
                         {Math.round(item.kcal)}
-                        <span className="ml-0.5 text-[9px] font-bold uppercase text-neutral-400">kcal</span>
+                        <span className="ml-0.5 text-[10px] font-bold uppercase text-neutral-600">kcal</span>
                       </span>
                       <button
                         type="button"

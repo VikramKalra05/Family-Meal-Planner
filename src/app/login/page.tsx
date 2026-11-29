@@ -72,43 +72,61 @@ export default function LoginPage() {
           {busy ? "◌ Connecting to Google…" : "Continue with Google"}
         </button>
 
-        <div className="flex items-center gap-3 text-xs text-neutral-400">
-          <span className="h-px flex-1 bg-neutral-200" /> or via phone OTP{" "}
-          <span className="h-px flex-1 bg-neutral-200" />
+        <div className="flex items-center gap-3 text-xs text-neutral-600">
+          <span className="h-px flex-1 bg-neutral-300" /> or via phone OTP{" "}
+          <span className="h-px flex-1 bg-neutral-300" />
         </div>
 
         {!otpSent ? (
           <form onSubmit={sendOtp} aria-busy={busy} className="space-y-3">
-            <input
-              type="tel"
-              required
-              placeholder="+91 98765 43210"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full rounded-none border-2 border-neutral-900 px-4 py-2.5 text-sm focus:shadow-[3px_3px_0_#111] focus:outline-none"
-            />
+            <div>
+              <label
+                htmlFor="login-phone"
+                className="mb-1 block text-[10px] font-extrabold uppercase tracking-widest text-neutral-700"
+              >
+                Phone number
+              </label>
+              <input
+                id="login-phone"
+                type="tel"
+                required
+                placeholder="+91 98765 43210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full rounded-none border-2 border-neutral-900 px-4 py-2.5 text-sm focus:shadow-[3px_3px_0_#111] focus:outline-none"
+              />
+            </div>
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-none bg-emerald-400 text-neutral-900 border-2 border-neutral-900 shadow-[3px_3px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[1px_1px_0_#111] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none font-extrabold uppercase tracking-wide disabled:opacity-60"
+              className="w-full rounded-none border-2 border-neutral-900 bg-emerald-400 px-4 py-2.5 text-sm font-extrabold uppercase tracking-wide text-neutral-900 shadow-[3px_3px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[1px_1px_0_#111] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-60"
             >
               {busy ? "◌ Sending OTP…" : "Send OTP"}
             </button>
           </form>
         ) : (
           <form onSubmit={verifyOtp} aria-busy={busy} className="space-y-3">
-            <input
-              inputMode="numeric"
-              required
-              placeholder="6-digit OTP"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              className="w-full rounded-none border-2 border-neutral-900 px-4 py-2.5 text-center text-lg tracking-widest focus:shadow-[3px_3px_0_#111] focus:outline-none"
-            />
+            <div>
+              <label
+                htmlFor="login-otp"
+                className="mb-1 block text-[10px] font-extrabold uppercase tracking-widest text-neutral-700"
+              >
+                6-digit verification code
+              </label>
+              <input
+                id="login-otp"
+                inputMode="numeric"
+                required
+                placeholder="6-digit OTP"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                className="w-full rounded-none border-2 border-neutral-900 px-4 py-2.5 text-center text-lg tracking-widest focus:shadow-[3px_3px_0_#111] focus:outline-none"
+              />
+            </div>
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-none bg-emerald-400 text-neutral-900 border-2 border-neutral-900 shadow-[3px_3px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[1px_1px_0_#111] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none font-extrabold uppercase tracking-wide disabled:opacity-60"
+              className="w-full rounded-none border-2 border-neutral-900 bg-emerald-400 px-4 py-2.5 text-sm font-extrabold uppercase tracking-wide text-neutral-900 shadow-[3px_3px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-[1px_1px_0_#111] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-60"
             >
               {busy ? "◌ Verifying…" : "Verify & continue"}
             </button>

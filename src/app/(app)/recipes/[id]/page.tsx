@@ -200,7 +200,7 @@ export default async function RecipeDetailPage({
                 >
                   {safeThumb ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={safeThumb} alt={m.label ?? "video"} className="h-24 w-full object-cover" />
+                    <img src={safeThumb} alt={m.label ?? "video"} width={320} height={180} decoding="async" className="h-24 w-full object-cover" />
                   ) : (
                     <span className="flex h-24 w-full items-center justify-center bg-yellow-200 text-3xl">▶</span>
                   )}
@@ -260,7 +260,7 @@ export default async function RecipeDetailPage({
         {hero && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={hero} alt={r.title} className="h-64 w-full object-cover" />
+            <img src={hero} alt={r.title} width={800} height={512} decoding="async" className="h-64 w-full object-cover" />
             <p className="bg-white px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-neutral-400">
               Recipe photo
             </p>

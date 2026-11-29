@@ -225,6 +225,7 @@ export function RecipesBrowser({ recipes }: { recipes: RecipeCardData[] }) {
             <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
           </svg>
           <input
+            aria-label="Search dishes"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder={`Search ${recipes.length} dishes — filters as you type…`}
@@ -304,7 +305,10 @@ export function RecipesBrowser({ recipes }: { recipes: RecipeCardData[] }) {
                   <img
                     src={art}
                     alt={r.title}
+                    width={400}
+                    height={320}
                     loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                   />
                 ) : (
@@ -355,7 +359,7 @@ export function RecipesBrowser({ recipes }: { recipes: RecipeCardData[] }) {
                 )}
               </div>
               <div className="flex items-center justify-between gap-1 px-3 pb-2.5">
-                <span className="truncate text-[10px] uppercase tracking-wide text-neutral-400">
+                <span className="truncate text-[10px] uppercase tracking-wide text-neutral-500">
                   {r.cuisine?.replace("-", " ")}
                 </span>
                 <HealthPips n={n} />
@@ -371,7 +375,7 @@ export function RecipesBrowser({ recipes }: { recipes: RecipeCardData[] }) {
                   rel="noopener noreferrer"
                   title={`Search “${r.title}” on YouTube`}
                   aria-label={`Search ${r.title} on YouTube`}
-                  className="flex h-7 w-7 items-center justify-center rounded-none border-2 border-neutral-900 bg-white text-[11px] font-extrabold text-neutral-900 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:bg-red-100 hover:shadow-none"
+                  className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-neutral-900 bg-white text-xs font-extrabold text-neutral-900 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:bg-red-100 hover:shadow-none"
                 >
                   ▶
                 </a>
@@ -381,7 +385,7 @@ export function RecipesBrowser({ recipes }: { recipes: RecipeCardData[] }) {
                   rel="noopener noreferrer"
                   title={`Search “${r.title}” on Instagram`}
                   aria-label={`Search ${r.title} on Instagram`}
-                  className="flex h-7 w-7 items-center justify-center rounded-none border-2 border-neutral-900 bg-white text-[12px] font-extrabold text-neutral-900 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:bg-pink-100 hover:shadow-none"
+                  className="flex h-9 w-9 items-center justify-center rounded-none border-2 border-neutral-900 bg-white text-xs font-extrabold text-neutral-900 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:bg-pink-100 hover:shadow-none"
                 >
                   ◎
                 </a>
