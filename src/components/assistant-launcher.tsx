@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AiWorking } from "@/components/ai-working";
 import { saveChatLanguage } from "@/app/(app)/settings/actions";
 import { CHAT_LANGUAGES, chatLanguageLabel } from "@/lib/ai/assistant/languages";
+import { hydrateThreadMessages } from "@/lib/ai/assistant/messages";
 
 /** Gradient sparkle icon (icons8) — the assistant's mark. */
 function AiSpark({ size = 20, className = "" }: { size?: number; className?: string }) {
@@ -75,7 +76,7 @@ interface PanelMessage {
   tools?: string[];
   proposal?: Proposal | null;
   /** For mutation proposals: where the confirm flow stands. */
-  state?: "pending" | "confirmed" | "cancelled";
+  state?: "pending" | "confirmed" | "cancelled" | "skipped";
   /** "label · model" caption — which brain answered this reply. */
   modelVia?: string;
 }
@@ -130,6 +131,7 @@ const SUGGESTIONS = [
 export function AssistantLauncher() {
   const [open, setOpen] = useState(false);
   const [dock, setDock] = useState<HTMLElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   // Locate the layout's dock slot after mount (client-only — SSR has no DOM).
   useEffect(() => {
@@ -137,21 +139,28 @@ export function AssistantLauncher() {
     return () => window.clearTimeout(id);
   }, []);
 
+  const closePanel = useCallback(() => {
+    setOpen(false);
+    window.setTimeout(() => triggerRef.current?.focus(), 0);
+  }, []);
+
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? closePanel() : setOpen(true))}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={open ? "Close Rasoi AI assistant" : "Open Rasoi AI assistant"}
         title="Rasoi AI — your meal planner assistant"
-        className={`mr-2 flex items-center rounded-none border-2 border-neutral-900 px-2.5 py-1.5 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none ${
+        className={`mr-2 flex min-h-[36px] min-w-[36px] items-center justify-center rounded-none border-2 border-neutral-900 px-2.5 py-1.5 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[2px] hover:translate-y-[2px] hover:shadow-none ${
           open ? "bg-yellow-300" : "bg-white"
         }`}
       >
         <AiSpark size={20} />
       </button>
-      {open && dock && createPortal(<AssistantPanel onClose={() => setOpen(false)} />, dock)}
+      {open && dock && createPortal(<AssistantPanel onClose={closePanel} />, dock)}
     </>
   );
 }
@@ -189,6 +198,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   /** Aborts the in-flight turn (Stop button). */
   const stopRef = useRef<AbortController | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const chatsBoxRef = useRef<HTMLDivElement>(null);
   const firstLoadRef = useRef(true);
   // Ref mirrors so the single Esc/click-outside handlers know layer order
@@ -204,8 +214,17 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
     setView(v);
   }
 
-  // Esc closes popovers first, then the panel.
+  // Move focus into the panel on open, lock mobile background scroll, trap Tab inside
+  // the fullscreen mobile overlay, and handle Escape cleanly.
   useEffect(() => {
+    panelRef.current?.focus();
+
+    const isMobile = () => window.innerWidth < 768;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobile()) {
+      document.body.style.overflow = "hidden";
+    }
+
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         if (viewRef.current === "models") {
@@ -217,10 +236,30 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
           return;
         }
         onClose();
+        return;
+      }
+
+      if (e.key === "Tab" && isMobile() && panelRef.current) {
+        const focusables = [...panelRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )].filter((el) => el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [onClose]);
 
   // Click outside a popover closes it.
@@ -284,17 +323,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
           if (data.conversations) setConversations(data.conversations);
           if (data.activeConversationId !== undefined) setConversationId(data.activeConversationId);
           if (data.messages) {
-            setMessages(
-              data.messages.map((m, i) => ({
-                key: `h${i}`,
-                role: m.role,
-                content: m.content,
-                tools: m.meta?.tools ?? undefined,
-                proposal: m.meta?.proposal ?? null,
-                modelVia: m.meta?.model ?? undefined,
-                state: m.meta?.proposal ? "confirmed" : undefined,
-              })),
-            );
+            setMessages(hydrateThreadMessages(data.messages));
           }
         },
       )
@@ -560,16 +589,17 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
       {/* Mobile backdrop — on desktop the panel behaves like Docs' Gemini pane */}
       <button
         type="button"
-        aria-label="Close assistant"
+        aria-label="Close assistant backdrop"
         onClick={onClose}
         className="fixed inset-0 z-30 bg-neutral-900/20 md:hidden"
       />
-      <style>{`@keyframes rasoi-slide-in { from { transform: translateX(28px); opacity: 0.4 } to { transform: translateX(0); opacity: 1 } }`}</style>
       <section
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
+        aria-modal="true"
         aria-label="Rasoi AI assistant"
-        style={{ animation: "rasoi-slide-in 0.22s cubic-bezier(0.2, 1.1, 0.4, 1) both" }}
-        className="flex w-full flex-col border-l-2 border-neutral-900 bg-white max-md:fixed max-md:bottom-16 max-md:right-0 max-md:top-0 max-md:z-40 max-md:shadow-[-6px_6px_0_#111] md:relative md:h-full md:w-[340px] md:shrink-0 md:shadow-[-6px_0_0_#111] xl:w-[400px]"
+        className="nb-rasoi-in flex w-full flex-col border-l-2 border-neutral-900 bg-white focus:outline-none max-md:fixed max-md:bottom-16 max-md:right-0 max-md:top-0 max-md:z-40 max-md:shadow-[-6px_6px_0_#111] md:relative md:h-full md:w-[340px] md:shrink-0 md:shadow-[-6px_0_0_#111] xl:w-[400px]"
       >
         {/* Header */}
         <div className="relative flex items-center justify-between border-b-2 border-neutral-900 bg-yellow-300 px-4 py-3">
@@ -810,8 +840,8 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
                           </button>
                         </div>
                       ) : (
-                        <p className="mt-1.5 text-[10px] font-extrabold uppercase tracking-wide text-neutral-500">
-                          {m.state === "confirmed" ? "✓ handled" : "cancelled"}
+                        <p className="mt-1.5 text-[10px] font-extrabold uppercase tracking-wide text-neutral-600">
+                          {m.state === "confirmed" ? "✓ handled" : m.state === "skipped" ? "not run" : "cancelled"}
                         </p>
                       )}
                     </div>
@@ -865,6 +895,8 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
               <img
                 src={photo.dataUrl}
                 alt="Meal to analyse"
+                width={48}
+                height={48}
                 className="h-12 w-12 border-2 border-neutral-900 object-cover"
               />
               <p className="min-w-0 flex-1 truncate text-[10px] font-bold text-neutral-600">{photo.name}</p>
@@ -926,6 +958,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
             </div>
 
             <textarea
+              aria-label="Message Rasoi AI"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -965,7 +998,7 @@ function AssistantPanel({ onClose }: { onClose: () => void }) {
             onChange={onPhotoPicked}
           />
 
-          <p className="mt-1 text-[9px] text-neutral-400">
+          <p className="mt-1 text-[10px] text-neutral-600">
             Enter to send · Shift+Enter for a new line · 📷 photo → I estimate, you confirm, then I log
           </p>
         </form>
@@ -1142,7 +1175,7 @@ function LanguagePickerView({
               }`}
             >
               <span className="block text-sm font-extrabold text-neutral-900">{l.native}</span>
-              <span className="block text-[9px] text-neutral-400">{l.english}</span>
+              <span className="block text-[10px] text-neutral-600">{l.english}</span>
             </button>
           ))}
         </div>
