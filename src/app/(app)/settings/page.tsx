@@ -6,6 +6,7 @@ import { LanguageForm } from "./language-form";
 import { PrivacyForm } from "./privacy-form";
 import { TestSavedButton } from "./test-saved-button";
 import { SubmitButton } from "@/components/submit-button";
+import { PwaInstallCard } from "@/components/pwa-install-card";
 import { requireFullProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/auth/actions";
@@ -248,6 +249,8 @@ export default async function SettingsPage() {
           <PrivacyForm initial={profile.assistant_privacy_mode} />
         </div>
       </section>
+
+      <PwaInstallCard />
     </div>
   );
 }
