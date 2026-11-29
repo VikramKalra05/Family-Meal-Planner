@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireFullProfile } from "@/lib/profile";
 import { SendMessageForm } from "./family-forms";
+import { InviteControls } from "./invite-controls";
 import { markMessageRead } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
 
@@ -64,9 +65,7 @@ export default async function FamilyPage() {
       <section className="rounded-none border-2 border-neutral-900 bg-white shadow-[4px_4px_0_#111]">
         <div className="border-b-2 border-neutral-900 bg-yellow-300 px-4 py-2 text-sm font-extrabold uppercase tracking-wide">
           {profile.role !== "staff" && household?.invite_code ? (
-            <>
-              Members · invite code <span className="font-mono">{household.invite_code}</span>
-            </>
+            <InviteControls initialCode={household.invite_code} canRotate={profile.role === "owner"} />
           ) : (
             "Members"
           )}
@@ -119,7 +118,7 @@ export default async function FamilyPage() {
                 <p className="text-sm font-extrabold">
                   {msg.kind === "instruction" ? "👨‍🍳 " : "💡 "}
                   {msg.title}
-                  {unread && <span className="ml-2 rounded-full border-2 border-neutral-900 bg-red-300 px-1.5 py-0.5 text-[9px] uppercase">new</span>}
+                  {unread && <span className="ml-2 rounded-full border-2 border-neutral-900 bg-red-300 px-1.5 py-0.5 text-[10px] font-extrabold uppercase">new</span>}
                 </p>
                 <span className="text-[10px] uppercase tracking-wide text-neutral-500">
                   {msg.from_member ? memberName.get(msg.from_member) ?? "Family" : "Family"}
@@ -134,7 +133,7 @@ export default async function FamilyPage() {
                   <input type="hidden" name="id" value={msg.id} />
                   <SubmitButton
                     pendingText="Marking…"
-                    className="text-[10px] font-extrabold uppercase tracking-wide text-neutral-400 hover:text-neutral-900 disabled:opacity-60"
+                    className="inline-flex min-h-[36px] items-center px-2 text-xs font-extrabold uppercase tracking-wide text-neutral-600 hover:text-neutral-900 disabled:opacity-60"
                   >
                     Mark read
                   </SubmitButton>

@@ -106,11 +106,15 @@ export default async function ProgressPage() {
           <h2 className="mb-3 text-sm font-semibold text-neutral-900">Weigh in</h2>
           <QuickLogForm />
           {profile.weigh_in_time && (
-            <p className="mt-2 text-[11px] text-neutral-400">
-              🔔 Daily reminder set for {profile.weigh_in_time} — you&apos;ll get a browser notification if today
+            <p className="mt-2 text-[11px] text-neutral-600">
+              Daily reminder set for {profile.weigh_in_time} — you&apos;ll get a browser notification if today
               isn&apos;t logged yet.
             </p>
           )}
+          <p className="mt-1.5 text-[11px] text-neutral-600">
+            iOS 16.4+: Safari push reminders require adding this app via <strong>Share → Add to Home Screen</strong>{" "}
+            first.
+          </p>
         </div>
         <div className="rounded-none bg-white p-5 border-2 border-neutral-900 shadow-[4px_4px_0_#111]">
           <h2 className="mb-3 text-sm font-semibold text-neutral-900">Goal & reminder</h2>

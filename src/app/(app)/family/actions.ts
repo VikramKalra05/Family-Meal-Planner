@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { requireFullProfile } from "@/lib/profile";
-import { safeDbError } from "@/lib/errors";
+import { isMissingSchemaError, safeDbError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
 export type FamilyActionState = { error: string | null; ok: string | null };
@@ -58,4 +59,44 @@ export async function markMessageRead(formData: FormData): Promise<void> {
   // read_at — the old row-level UPDATE policy let any member rewrite messages.
   await supabase.rpc("mark_message_read", { msg_id: id.data });
   revalidatePath("/family");
+}
+
+export async function rotateInviteCodeAction(): Promise<{
+  error: string | null;
+  code: string | null;
+}> {
+  const profile = await requireFullProfile();
+  if (profile.role !== "owner") {
+    return { error: "Only household owners can rotate the invite code.", code: null };
+  }
+  const supabase = await createClient();
+
+  const { data: rpcCode, error: rpcError } = await supabase.rpc("rotate_household_invite_code");
+  if (!rpcError && typeof rpcCode === "string" && rpcCode.length > 0) {
+    revalidatePath("/family");
+    return { error: null, code: rpcCode };
+  }
+
+  // Fallback before migration 0018 is applied: direct update guarded by created_by = auth.uid().
+  if (!rpcError || isMissingSchemaError(rpcError)) {
+    const nextCode = randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+    const { data: updated, error: updateErr } = await supabase
+      .from("households")
+      .update({ invite_code: nextCode })
+      .eq("id", profile.household_id!)
+      .eq("created_by", profile.id)
+      .select("invite_code")
+      .maybeSingle();
+
+    if (updateErr) {
+      return { error: safeDbError(updateErr, "Could not rotate invite code", "family.rotateInvite"), code: null };
+    }
+    if (!updated?.invite_code) {
+      return { error: "Only the household creator can rotate the invite code.", code: null };
+    }
+    revalidatePath("/family");
+    return { error: null, code: updated.invite_code };
+  }
+
+  return { error: safeDbError(rpcError, "Could not rotate invite code", "family.rotateInvite"), code: null };
 }
