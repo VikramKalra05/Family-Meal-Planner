@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { requireFullProfile } from "@/lib/profile";
 import { isMissingSchemaError, safeDbError } from "@/lib/errors";
@@ -79,7 +79,11 @@ export async function rotateInviteCodeAction(): Promise<{
 
   // Fallback before migration 0018 is applied: direct update guarded by created_by = auth.uid().
   if (!rpcError || isMissingSchemaError(rpcError)) {
-    const nextCode = randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase();
+    const nextCode = randomBytes(8)
+      .toString("base64")
+      .replace(/[+/]/g, "")
+      .slice(0, 10)
+      .toUpperCase();
     const { data: updated, error: updateErr } = await supabase
       .from("households")
       .update({ invite_code: nextCode })

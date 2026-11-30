@@ -17,9 +17,13 @@ declare
   v_bypass boolean := coalesce(current_setting('app.allow_profile_membership_change', true), '') = '1';
 begin
   -- Internal trusted RPCs, service_role, and migration/admin roles may mutate membership.
+  -- NB: this function is SECURITY DEFINER, so current_user is the function owner
+  -- (postgres), which would make this check always true. session_user is the
+  -- original login role: 'authenticator' for PostgREST clients, 'postgres' only
+  -- in the SQL editor / a direct admin session.
   if v_bypass
      or coalesce(auth.role(), '') = 'service_role'
-     or current_user in ('postgres', 'supabase_admin')
+     or session_user in ('postgres', 'supabase_admin')
   then
     return new;
   end if;
@@ -84,8 +88,10 @@ begin
     raise exception 'You already belong to a household' using errcode = '42501';
   end if;
 
-  insert into households (name, invite_code, created_by)
-  values (v_clean, upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)), v_uid)
+  -- Let the 0007 column default generate the 10-char / ~60-bit invite code.
+  -- Do not generate an 8-hex-char (32-bit) code here.
+  insert into households (name, created_by)
+  values (v_clean, v_uid)
   returning id into v_hh_id;
 
   perform set_config('app.allow_profile_membership_change', '1', true);
@@ -165,7 +171,8 @@ declare
   v_uid uuid := auth.uid();
   v_hh_id uuid;
   v_role household_role;
-  v_code text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8));
+  -- Same 10-char / ~60-bit generation as the 0007 column default.
+  v_code text := upper(substr(replace(replace(encode(gen_random_bytes(8), 'base64'), '+', ''), '/', ''), 1, 10));
 begin
   if v_uid is null then
     raise exception 'Not signed in' using errcode = '42501';
