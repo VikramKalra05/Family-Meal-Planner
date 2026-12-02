@@ -1,6 +1,7 @@
 import { requireFullProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/db-types";
+import { ingredientNamesFromItems } from "@/lib/planner";
 import type { PlannerMember, PlannerRecipe, RecipeItemsInfo } from "@/lib/planner";
 import type { NutrientTargets } from "@/lib/nutrition/types";
 import { applyCalorieAdjustment, calorieFloorFor } from "@/lib/gym/fuel";
@@ -35,7 +36,7 @@ export async function loadPlanData(
   const [recipesRes, membersRes] = await Promise.all([
     supabase
       .from("recipes")
-      .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(quantity_g, unit, ingredient_id, ingredients(name))")
+      .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(quantity_g, unit, ingredient_id, freeform_name, ingredients(name))")
       .order("title"),
     supabase
       .from("profiles")
@@ -57,9 +58,12 @@ export async function loadPlanData(
       quantity_g: number | null;
       unit: string | null;
       ingredient_id: string | null;
+      freeform_name: string | null;
       ingredients: { name: string } | null;
     }[];
-    const names = items.map((i) => i.ingredients?.name ?? "").filter(Boolean);
+    const names = ingredientNamesFromItems(
+      items.map((i) => ({ ingredientName: i.ingredients?.name, freeformName: i.freeform_name })),
+    );
     plannerRecipes.push({
       id: r.id,
       title: r.title,

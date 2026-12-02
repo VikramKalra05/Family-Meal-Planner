@@ -83,10 +83,47 @@ function matchesAllergies(recipe: PlannerRecipe, allergies: string[]): boolean {
   });
 }
 
+const EGG_PATTERN = /(^|\W)eggs?(\W|$)/i;
+
+// Name-based and deliberately conservative: custom recipes do not have a
+// reliable meat/fish taxonomy, so an uncertain eggetarian dish is excluded.
+const MEAT_FISH_TERMS = [
+  "chicken", "mutton", "lamb", "beef", "pork", "veal", "goat", "duck", "turkey", "quail",
+  "meat", "fish", "shellfish", "seafood", "rohu", "rawas", "surmai", "pomfret", "hilsa",
+  "ilish", "katla", "bangda", "mackerel", "sardine", "salmon", "tuna", "trout", "basa",
+  "bhetki", "bekti", "parshe", "pabda", "tangra", "bombay duck", "bombil", "anchovy",
+  "anchovies", "prawn", "shrimp", "crab", "squid", "keema", "sausage", "bacon", "ham",
+];
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const MEAT_FISH_PATTERN = new RegExp(
+  `(^|\\W)(?:${MEAT_FISH_TERMS.map(escapeRegExp).join("|")})s?(\\W|$)`,
+  "i",
+);
+
+/** True when an ingredient name contains egg as a word, not "eggplant". */
+export function containsEgg(ingredientNames: string[]): boolean {
+  return ingredientNames.some((name) => EGG_PATTERN.test(name));
+}
+
+/** Conservative meat/fish detection over joined and freeform ingredient names. */
+export function containsMeatOrFish(ingredientNames: string[]): boolean {
+  return ingredientNames.some((name) => MEAT_FISH_PATTERN.test(name));
+}
+
+/** Normalises both recipe-item name sources used by the hard safety filters. */
+export function ingredientNamesFromItems(
+  items: { ingredientName?: string | null; freeformName?: string | null }[],
+): string[] {
+  return items
+    .flatMap((item) => [item.ingredientName ?? "", item.freeformName ?? ""])
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+}
+
 function dietAllows(recipe: PlannerRecipe, diet: PlannerMember["diet"]): boolean {
   if (diet === "non_veg") return true;
-  if (diet === "egg") return true; // egg dishes are acceptable for eggetarians
-  return recipe.isVeg;
+  if (recipe.isVeg) return true;
+  return diet === "egg" && containsEgg(recipe.ingredientNames) && !containsMeatOrFish(recipe.ingredientNames);
 }
 
 export interface ScoredCandidate {
@@ -245,7 +282,7 @@ function pickRanked(
   date?: string,
 ): ScoredCandidate | null {
   const scored = pool
-    .filter((r) => dietAllows(r, member.diet) && matchesAllergies(r, member.allergies))
+    .filter((r) => isRecipeSafeFor(r, member))
     .map((r) => scoreCandidate(r, member, slot, usage.get(r.title) ?? 0, date))
     .sort((a, b) => b.score - a.score);
   const withinCap = scored.filter((c) => (usage.get(c.recipe.title) ?? 0) < 2);

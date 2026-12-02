@@ -7,6 +7,7 @@ import {
   aggregateIngredients,
   buildShoppingList,
   generateWeek,
+  ingredientNamesFromItems,
   isRecipeSafeFor,
   mondayOf,
   portionFor,
@@ -93,7 +94,7 @@ export async function swapEntryAction(formData: FormData): Promise<void> {
   // a foreign recipe UUID could be referenced into the plan).
   const { data: recipeRow } = await supabase
     .from("recipes")
-    .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(ingredients(name))")
+    .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(freeform_name, ingredients(name))")
     .eq("id", e.data.recipeId)
     .maybeSingle();
   if (!recipeRow) return;
@@ -105,6 +106,7 @@ export async function swapEntryAction(formData: FormData): Promise<void> {
   if (!nut) return;
 
   const items = (recipeRow.recipe_items ?? []) as unknown as {
+    freeform_name: string | null;
     ingredients: { name: string } | null;
   }[];
   const candidate: PlannerRecipe = {
@@ -116,7 +118,9 @@ export async function swapEntryAction(formData: FormData): Promise<void> {
     kcal: Number(nut.kcal),
     proteinG: Number(nut.protein_g),
     fiberG: nut.fiber_g == null ? 0 : Number(nut.fiber_g),
-    ingredientNames: items.map((i) => i.ingredients?.name ?? "").filter(Boolean),
+    ingredientNames: ingredientNamesFromItems(
+      items.map((i) => ({ ingredientName: i.ingredients?.name, freeformName: i.freeform_name })),
+    ),
     ingredientIds: [],
   };
 

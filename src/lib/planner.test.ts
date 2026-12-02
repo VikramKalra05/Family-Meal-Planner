@@ -3,7 +3,11 @@ import {
   aggregateIngredients,
   buildShoppingList,
   candidatesFor,
+  containsEgg,
+  containsMeatOrFish,
   generateWeek,
+  ingredientNamesFromItems,
+  isRecipeSafeFor,
   mondayOf,
   portionFor,
   sharedDiet,
@@ -59,6 +63,91 @@ describe("candidatesFor", () => {
     const used = new Set(["Dal"]);
     const out = candidatesFor(recipes, member("m1"), "lunch", used);
     expect(out[0].recipe.id).toBe("b");
+  });
+});
+
+describe("eggetarian diet safety", () => {
+  const safetyRecipes = [
+    recipe("dal", "Dal Tadka"),
+    recipe("egg", "Egg Bhurji", { isVeg: false, ingredientNames: ["egg (whole)"] }),
+    recipe("chicken", "Chicken Curry", { isVeg: false, ingredientNames: ["chicken"] }),
+    recipe("fish", "Fish Fry", { isVeg: false, ingredientNames: ["rohu"] }),
+    recipe("prawn", "Prawn Masala", { isVeg: false, ingredientNames: ["prawn"] }),
+    recipe("mixed", "Egg Chicken Fried Rice", {
+      isVeg: false,
+      ingredientNames: ["egg (whole)", "chicken"],
+    }),
+    recipe("brinjal", "Brinjal Bharta", { ingredientNames: ["brinjal (eggplant)"] }),
+  ];
+  const ids = (recipes: PlannerRecipe[], diet: PlannerMember["diet"]) =>
+    candidatesFor(recipes, member("eater", { diet }), "lunch", new Set(), recipes.length)
+      .map((candidate) => candidate.recipe.id);
+
+  it("includes egg dishes but excludes chicken, fish and prawns for eggetarians", () => {
+    const out = ids(safetyRecipes, "egg");
+    expect(out).toContain("egg");
+    expect(out).not.toContain("chicken");
+    expect(out).not.toContain("fish");
+    expect(out).not.toContain("prawn");
+  });
+
+  it("excludes egg and all meat/fish dishes for vegetarians", () => {
+    const out = ids(safetyRecipes, "veg");
+    expect(out).toEqual(expect.arrayContaining(["dal", "brinjal"]));
+    for (const id of ["egg", "chicken", "fish", "prawn", "mixed"]) expect(out).not.toContain(id);
+  });
+
+  it("allows every recipe for non-veg eaters", () => {
+    expect(ids(safetyRecipes, "non_veg")).toHaveLength(safetyRecipes.length);
+  });
+
+  it("excludes a recipe containing both egg and chicken for eggetarians", () => {
+    expect(ids(safetyRecipes, "egg")).not.toContain("mixed");
+  });
+
+  it("does not confuse brinjal (eggplant) with egg", () => {
+    expect(containsEgg(["brinjal (eggplant)"])).toBe(false);
+    expect(containsEgg(["egg (whole)", "2 eggs"])).toBe(true);
+    expect(ids(safetyRecipes, "egg")).toContain("brinjal");
+  });
+
+  it("uses conservative Indian fish-name detection", () => {
+    expect(containsMeatOrFish(["rohu"])).toBe(true);
+    expect(containsMeatOrFish(["egg (whole)", "rice"])).toBe(false);
+  });
+
+  it("keeps isRecipeSafeFor identical to candidate filtering for every diet", () => {
+    for (const diet of ["veg", "egg", "non_veg"] as const) {
+      const eater = member("eater", { diet });
+      const direct = safetyRecipes.filter((r) => isRecipeSafeFor(r, eater)).map((r) => r.id).sort();
+      expect(ids(safetyRecipes, diet).sort()).toEqual(direct);
+    }
+  });
+
+  it("includes trimmed freeform names in diet and allergen checks", () => {
+    const names = ingredientNamesFromItems([
+      { ingredientName: "  ", freeformName: " egg " },
+      { ingredientName: null, freeformName: "peanut" },
+      { ingredientName: "rice", freeformName: "" },
+    ]);
+    expect(names).toEqual(["egg", "peanut", "rice"]);
+
+    const freeformRecipes = [
+      recipe("free-egg", "Custom eggs", {
+        isVeg: false,
+        ingredientNames: ingredientNamesFromItems([{ freeformName: "egg" }]),
+      }),
+      recipe("free-peanut", "Custom peanut snack", {
+        ingredientNames: ingredientNamesFromItems([{ freeformName: "peanut" }]),
+      }),
+    ];
+    const out = candidatesFor(
+      freeformRecipes,
+      member("eater", { diet: "egg", allergies: ["peanuts"] }),
+      "lunch",
+      new Set(),
+    );
+    expect(out.map((candidate) => candidate.recipe.id)).toEqual(["free-egg"]);
   });
 });
 
