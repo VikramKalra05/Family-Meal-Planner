@@ -10,6 +10,8 @@ import { WeighInReminder } from "@/components/weigh-in-reminder";
 import { NextMealCard } from "@/components/next-meal-card";
 import { mealDetailsFor, selectNextMeal, type NextMealPlanEntry } from "@/lib/next-meal";
 import type { MealSlot } from "@/lib/db-types";
+import type { MealTemplate } from "@/lib/usuals";
+import { isMissingSchemaError, safeDbError } from "@/lib/errors";
 import { SubmitButton } from "@/components/submit-button";
 import { getGymToday } from "@/lib/gym/data";
 import { markTodayDone, startSession } from "./gym/actions";
@@ -41,10 +43,18 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
     ? add as MealSlot
     : null;
 
-  // Start the gym reads now so they overlap the household/plan queries.
+  // Start independent reads now so they overlap the household/plan queries.
   const gymTodayPromise = getGymToday(profile, today);
+  const usualsPromise = profile.role === "staff"
+    ? Promise.resolve({ data: [], error: null })
+    : supabase
+        .from("meal_templates")
+        .select("id, member_id, household_id, label, slot, description, kcal, protein_g, carbs_g, fat_g, fiber_g, times_used, last_used_at, created_at, updated_at")
+        .eq("member_id", profile.id)
+        .eq("household_id", profile.household_id!)
+        .limit(20);
 
-  const [householdRes, todayLogRes, latestLogRes, logsRes] = await Promise.all([
+  const [householdRes, todayLogRes, latestLogRes, logsRes, usualsRes] = await Promise.all([
     supabase.from("households").select("*").eq("id", profile.household_id!).single(),
     supabase.from("weight_logs").select("weight_kg").eq("member_id", profile.id).eq("logged_on", today).maybeSingle(),
     supabase
@@ -60,6 +70,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       .eq("member_id", profile.id)
       .eq("logged_on", diaryDay)
       .order("created_at", { ascending: true }),
+    usualsPromise,
   ]);
   const household = householdRes.data;
   const weighIn = { loggedToday: !!todayLogRes.data, latestKg: latestLogRes.data ? Number(latestLogRes.data.weight_kg) : null };
@@ -69,6 +80,18 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       slot: row.slot as string | null,
     }),
   );
+  if (usualsRes.error && !isMissingSchemaError(usualsRes.error, "meal_templates")) {
+    safeDbError(usualsRes.error, "Could not load usuals", "usuals.list");
+  }
+  const usuals: MealTemplate[] = (usualsRes.error ? [] : (usualsRes.data ?? [])).map((row) => ({
+    ...row,
+    kcal: Number(row.kcal),
+    protein_g: Number(row.protein_g),
+    carbs_g: Number(row.carbs_g),
+    fat_g: Number(row.fat_g),
+    fiber_g: row.fiber_g == null ? null : Number(row.fiber_g),
+    times_used: Number(row.times_used),
+  }));
 
   const targets = profile.targets_cache?.targets;
   const gymToday = await gymTodayPromise;
@@ -303,6 +326,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         today={today}
         items={intake}
         targets={dayTargets ?? null}
+        usuals={usuals}
         initialAdding={initialAdding}
       />
         </div>

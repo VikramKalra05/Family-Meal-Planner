@@ -9,8 +9,10 @@ import {
   updateIntakeItem,
   type IntakeEditState,
 } from "./intake-actions";
+import { logUsualAction, saveUsualAction } from "./usuals-actions";
 import { SubmitButton } from "@/components/submit-button";
 import { DatePicker } from "@/components/date-picker";
+import { deriveUsualFromIntake, rankUsualsForSlot, type MealTemplate } from "@/lib/usuals";
 import {
   SLOT_LABEL,
   SLOT_ORDER,
@@ -48,6 +50,7 @@ const SOURCE_LABEL: Record<string, string> = {
   plan: "plan",
   manual: "manual",
   form: "manual",
+  usual: "usual",
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -59,6 +62,7 @@ interface DiaryProps {
   today: string;
   items: IntakeItem[];
   targets: NutrientTargets | null;
+  usuals: MealTemplate[];
   /** Optional deep-link target from the next-meal card. */
   initialAdding?: MealSlot | null;
 }
@@ -67,7 +71,7 @@ interface DiaryProps {
  * HealthifyMe-style food diary: per-item macros, meal sections, a macro
  * "analysis" view, and edits that actually fix a mis-logged day.
  */
-export function IntakeDiary({ date, today, items, targets, initialAdding = null }: DiaryProps) {
+export function IntakeDiary({ date, today, items, targets, usuals, initialAdding = null }: DiaryProps) {
   const router = useRouter();
   const day = totals(items);
   const t = targetsToTotals(targets);
@@ -217,6 +221,7 @@ export function IntakeDiary({ date, today, items, targets, initialAdding = null 
                   date={date}
                   today={today}
                   slot={group.slot}
+                  usuals={usuals}
                   onSaved={() => setAdding(null)}
                 />
               )}
@@ -379,6 +384,7 @@ function ItemForm({
   today,
   slot,
   item,
+  usuals = [],
   onSaved,
 }: {
   mode: "add" | "edit";
@@ -386,13 +392,22 @@ function ItemForm({
   today: string;
   slot: MealSlot;
   item?: IntakeItem;
+  usuals?: MealTemplate[];
   onSaved: () => void;
 }) {
+  const [selectedUsual, setSelectedUsual] = useState<MealTemplate | null>(null);
+  const [description, setDescription] = useState(item?.description ?? "");
+  const [kcal, setKcal] = useState(item ? String(Math.round(item.kcal)) : "");
+  const [proteinG, setProteinG] = useState(item ? String(r1(item.protein_g)) : "0");
+  const [carbsG, setCarbsG] = useState(item ? String(r1(item.carbs_g)) : "0");
+  const [fatG, setFatG] = useState(item ? String(r1(item.fat_g)) : "0");
+  const [fiberG, setFiberG] = useState(item?.fiber_g == null ? "0" : String(r1(item.fiber_g)));
+  const [mealSlot, setMealSlot] = useState<MealSlot>(slot);
+  const [itemDate, setItemDate] = useState(item?.logged_on ?? date);
   const [state, action, pending] = useActionState(
-    mode === "add" ? addIntakeItem : updateIntakeItem,
+    mode === "edit" ? updateIntakeItem : selectedUsual ? logUsualAction : addIntakeItem,
     init,
   );
-  const [itemDate, setItemDate] = useState(item?.logged_on ?? date);
   const savedTs = useRef(0);
   useEffect(() => {
     if (state.ts && state.ts !== savedTs.current) {
@@ -401,83 +416,258 @@ function ItemForm({
     }
   }, [state.ts, onSaved]);
 
+  const usualChoices = mode === "add" ? rankUsualsForSlot(usuals, mealSlot) : [];
+
+  function fillUsual(usual: MealTemplate) {
+    setDescription(usual.description ?? usual.label);
+    setKcal(String(r1(usual.kcal)));
+    setProteinG(String(r1(usual.protein_g)));
+    setCarbsG(String(r1(usual.carbs_g)));
+    setFatG(String(r1(usual.fat_g)));
+    setFiberG(usual.fiber_g == null ? "0" : String(r1(usual.fiber_g)));
+    setSelectedUsual(usual);
+  }
+
   return (
-    <form action={action} aria-busy={pending} className="space-y-2 border-y-2 border-dashed border-neutral-900 bg-amber-50 px-5 py-3">
-      {item && <input type="hidden" name="itemId" value={item.id} />}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-        <div className="col-span-2">
-          <label className={microLabel} htmlFor={`desc-${item?.id ?? `new-${slot}`}`}>Food</label>
-          <input
-            id={`desc-${item?.id ?? `new-${slot}`}`}
-            name="description"
-            required
-            maxLength={120}
-            defaultValue={item?.description ?? ""}
-            placeholder="e.g. Poha, 1 plate"
+    <>
+      <form action={action} aria-busy={pending} className="space-y-2 border-y-2 border-dashed border-neutral-900 bg-amber-50 px-5 py-3">
+        {item && <input type="hidden" name="itemId" value={item.id} />}
+        {selectedUsual && <input type="hidden" name="usualId" value={selectedUsual.id} />}
+        {usualChoices.length > 0 && (
+          <div className="border-2 border-neutral-900 bg-lime-100 p-2.5">
+            <p className={microLabel}>My usuals · tap to fill, then confirm</p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {usualChoices.map((usual) => (
+                <button
+                  key={usual.id}
+                  type="button"
+                  aria-pressed={selectedUsual?.id === usual.id}
+                  onClick={() => fillUsual(usual)}
+                  disabled={pending}
+                  className={`min-h-[44px] w-full rounded-none border-2 border-neutral-900 px-3 py-2 text-left text-xs font-extrabold shadow-[2px_2px_0_#111] nb-press disabled:opacity-50 sm:w-auto ${
+                    selectedUsual?.id === usual.id ? "bg-yellow-300" : "bg-white"
+                  }`}
+                >
+                  {usual.label} · {Math.round(usual.kcal)} kcal
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {selectedUsual && (
+          <p className="text-[11px] font-bold text-neutral-600">
+            Confirm to log {selectedUsual.label} exactly as saved. Editing any field makes this a manual entry instead.
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+          <div className="col-span-2">
+            <label className={microLabel} htmlFor={`desc-${item?.id ?? `new-${slot}`}`}>Food</label>
+            <input
+              id={`desc-${item?.id ?? `new-${slot}`}`}
+              name="description"
+              required
+              maxLength={120}
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setSelectedUsual(null);
+              }}
+              placeholder="e.g. Poha, 1 plate"
+              disabled={pending}
+              className={field}
+            />
+          </div>
+          <div>
+            <label className={microLabel} htmlFor={`kcal-${item?.id ?? `new-${slot}`}`}>Kcal</label>
+            <input
+              id={`kcal-${item?.id ?? `new-${slot}`}`}
+              name="kcal"
+              type="number"
+              min="0"
+              max="5000"
+              step="0.1"
+              required
+              value={kcal}
+              onChange={(event) => {
+                setKcal(event.target.value);
+                setSelectedUsual(null);
+              }}
+              disabled={pending}
+              className={field}
+            />
+          </div>
+          <div>
+            <label className={`${microLabel} text-emerald-700`} htmlFor={`p-${item?.id ?? `new-${slot}`}`}>Protein g</label>
+            <input
+              id={`p-${item?.id ?? `new-${slot}`}`}
+              name="proteinG"
+              type="number"
+              min="0"
+              max="400"
+              step="0.1"
+              value={proteinG}
+              onChange={(event) => {
+                setProteinG(event.target.value);
+                setSelectedUsual(null);
+              }}
+              disabled={pending}
+              className={field}
+            />
+          </div>
+          <div>
+            <label className={`${microLabel} text-amber-700`} htmlFor={`c-${item?.id ?? `new-${slot}`}`}>Carbs g</label>
+            <input
+              id={`c-${item?.id ?? `new-${slot}`}`}
+              name="carbsG"
+              type="number"
+              min="0"
+              max="600"
+              step="0.1"
+              value={carbsG}
+              onChange={(event) => {
+                setCarbsG(event.target.value);
+                setSelectedUsual(null);
+              }}
+              disabled={pending}
+              className={field}
+            />
+          </div>
+          <div>
+            <label className={`${microLabel} text-red-700`} htmlFor={`f-${item?.id ?? `new-${slot}`}`}>Fat g</label>
+            <input
+              id={`f-${item?.id ?? `new-${slot}`}`}
+              name="fatG"
+              type="number"
+              min="0"
+              max="400"
+              step="0.1"
+              value={fatG}
+              onChange={(event) => {
+                setFatG(event.target.value);
+                setSelectedUsual(null);
+              }}
+              disabled={pending}
+              className={field}
+            />
+          </div>
+          <div>
+            <label className={`${microLabel} text-violet-700`} htmlFor={`fb-${item?.id ?? `new-${slot}`}`}>Fiber g</label>
+            <input
+              id={`fb-${item?.id ?? `new-${slot}`}`}
+              name="fiberG"
+              type="number"
+              min="0"
+              max="200"
+              step="0.1"
+              value={fiberG}
+              onChange={(event) => {
+                setFiberG(event.target.value);
+                setSelectedUsual(null);
+              }}
+              disabled={pending}
+              className={field}
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-32">
+            <label className={microLabel} htmlFor={`slot-${item?.id ?? `new-${slot}`}`}>Meal</label>
+            <select
+              id={`slot-${item?.id ?? `new-${slot}`}`}
+              name="slot"
+              value={mealSlot}
+              onChange={(event) => {
+                setMealSlot(event.target.value as MealSlot);
+                setSelectedUsual(null);
+              }}
+              disabled={pending}
+              className={field}
+            >
+              {SLOT_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {SLOT_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="w-36">
+            <span className={microLabel}>Day</span>
+            <DatePicker
+              name="date"
+              required
+              value={itemDate}
+              onChange={setItemDate}
+              today={today}
+              label="Day"
+              format="short"
+              className="block w-full"
+              buttonClassName={`${field} flex w-full items-center justify-between text-left`}
+              disabled={pending}
+            />
+          </div>
+          <button
+            type="submit"
             disabled={pending}
-            className={field}
-          />
+            className={`min-h-[44px] rounded-none border-2 border-neutral-900 bg-emerald-400 px-4 py-2 text-[10px] font-extrabold uppercase tracking-wide text-neutral-900 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-none disabled:opacity-60 ${pending ? "nb-loading cursor-wait" : ""}`}
+          >
+            {pending ? "◌ Saving…" : mode === "edit" ? "Save changes" : selectedUsual ? "✓ Log usual" : "+ Add item"}
+          </button>
+          <button type="button" onClick={onSaved} disabled={pending} className={smallBtn}>
+            Cancel
+          </button>
+          {state.error && <p className="nb-shake text-[11px] font-bold text-red-700">{state.error}</p>}
         </div>
-        <div>
-          <label className={microLabel} htmlFor={`kcal-${item?.id ?? `new-${slot}`}`}>Kcal</label>
-          <input id={`kcal-${item?.id ?? `new-${slot}`}`} name="kcal" type="number" min="0" max="5000" step="1" required defaultValue={item ? Math.round(item.kcal) : ""} disabled={pending} className={field} />
-        </div>
-        <div>
-          <label className={`${microLabel} text-emerald-700`} htmlFor={`p-${item?.id ?? `new-${slot}`}`}>Protein g</label>
-          <input id={`p-${item?.id ?? `new-${slot}`}`} name="proteinG" type="number" min="0" max="400" step="0.1" defaultValue={item ? r1(item.protein_g) : 0} disabled={pending} className={field} />
-        </div>
-        <div>
-          <label className={`${microLabel} text-amber-700`} htmlFor={`c-${item?.id ?? `new-${slot}`}`}>Carbs g</label>
-          <input id={`c-${item?.id ?? `new-${slot}`}`} name="carbsG" type="number" min="0" max="600" step="0.1" defaultValue={item ? r1(item.carbs_g) : 0} disabled={pending} className={field} />
-        </div>
-        <div>
-          <label className={`${microLabel} text-red-700`} htmlFor={`f-${item?.id ?? `new-${slot}`}`}>Fat g</label>
-          <input id={`f-${item?.id ?? `new-${slot}`}`} name="fatG" type="number" min="0" max="400" step="0.1" defaultValue={item ? r1(item.fat_g) : 0} disabled={pending} className={field} />
-        </div>
-        <div>
-          <label className={`${microLabel} text-violet-700`} htmlFor={`fb-${item?.id ?? `new-${slot}`}`}>Fiber g</label>
-          <input id={`fb-${item?.id ?? `new-${slot}`}`} name="fiberG" type="number" min="0" max="200" step="0.1" defaultValue={item?.fiber_g == null ? 0 : r1(item.fiber_g)} disabled={pending} className={field} />
-        </div>
-      </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="w-32">
-          <label className={microLabel} htmlFor={`slot-${item?.id ?? `new-${slot}`}`}>Meal</label>
-          <select id={`slot-${item?.id ?? `new-${slot}`}`} name="slot" defaultValue={slot} disabled={pending} className={field}>
-            {SLOT_ORDER.map((s) => (
-              <option key={s} value={s}>
-                {SLOT_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="w-36">
-          <span className={microLabel}>Day</span>
-          <DatePicker
-            name="date"
-            required
-            value={itemDate}
-            onChange={setItemDate}
-            today={today}
-            label="Day"
-            format="short"
-            className="block w-full"
-            buttonClassName={`${field} flex w-full items-center justify-between text-left`}
+      </form>
+      {mode === "edit" && item && <SaveUsualForm item={item} slot={item.slot ?? slot} />}
+    </>
+  );
+}
+
+/** Compact inline save form; kept outside the edit form to avoid nested forms. */
+function SaveUsualForm({ item, slot }: { item: IntakeItem; slot: MealSlot }) {
+  const draft = deriveUsualFromIntake([item], slot);
+  const [state, action, pending] = useActionState(saveUsualAction, init);
+  const labelId = `usual-label-${item.id}`;
+
+  return (
+    <details className="border-b-2 border-dashed border-neutral-900 bg-lime-50 px-5 py-2">
+      <summary className="inline-flex min-h-[44px] cursor-pointer items-center text-[10px] font-extrabold uppercase tracking-wide text-neutral-700">
+        ☆ Save as usual
+      </summary>
+      <form action={action} aria-busy={pending} className="space-y-2 pb-2 pt-1">
+        <input type="hidden" name="slot" value={draft.slot} />
+        <input type="hidden" name="description" value={draft.description ?? ""} />
+        <input type="hidden" name="kcal" value={draft.kcal} />
+        <input type="hidden" name="proteinG" value={draft.protein_g} />
+        <input type="hidden" name="carbsG" value={draft.carbs_g} />
+        <input type="hidden" name="fatG" value={draft.fat_g} />
+        <input type="hidden" name="fiberG" value={draft.fiber_g ?? ""} />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label className={microLabel} htmlFor={labelId}>Usual name</label>
+            <input
+              id={labelId}
+              name="label"
+              required
+              maxLength={80}
+              defaultValue={draft.label}
+              disabled={pending}
+              className={`${field} min-h-[44px]`}
+            />
+          </div>
+          <button
+            type="submit"
             disabled={pending}
-          />
+            className="min-h-[44px] rounded-none border-2 border-neutral-900 bg-emerald-400 px-4 py-2 text-[10px] font-extrabold uppercase tracking-wide shadow-[2px_2px_0_#111] nb-press disabled:opacity-50"
+          >
+            {pending ? "◌ Saving…" : "☆ Save usual"}
+          </button>
         </div>
-        <button
-          type="submit"
-          disabled={pending}
-          className={`rounded-none border-2 border-neutral-900 bg-emerald-400 px-4 py-2 text-[10px] font-extrabold uppercase tracking-wide text-neutral-900 shadow-[2px_2px_0_#111] transition-all hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-none disabled:opacity-60 ${pending ? "nb-loading cursor-wait" : ""}`}
-        >
-          {pending ? "◌ Saving…" : mode === "add" ? "+ Add item" : "Save changes"}
-        </button>
-        <button type="button" onClick={onSaved} disabled={pending} className={smallBtn}>
-          Cancel
-        </button>
+        <p className="text-[10px] text-neutral-500">Same name + meal updates the saved macros.</p>
         {state.error && <p className="nb-shake text-[11px] font-bold text-red-700">{state.error}</p>}
-      </div>
-    </form>
+        {state.ok && <p className="text-[11px] font-bold text-emerald-700">{state.ok}</p>}
+      </form>
+    </details>
   );
 }
 
