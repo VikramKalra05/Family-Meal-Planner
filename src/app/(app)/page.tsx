@@ -5,8 +5,11 @@ import { QuickLogForm } from "./progress/weight-forms";
 import { AiLogForm, CravingForm } from "./today-forms";
 import { setEntryStatusAction } from "./week/actions";
 import { mondayOf } from "@/lib/planner";
-import { formatIstDate, isDiaryDateISO, istDateISO } from "@/lib/date";
+import { formatIstDate, isDiaryDateISO, istDateISO, istTimeHHMM, shiftDiaryDate } from "@/lib/date";
 import { WeighInReminder } from "@/components/weigh-in-reminder";
+import { NextMealCard } from "@/components/next-meal-card";
+import { mealDetailsFor, selectNextMeal, type NextMealPlanEntry } from "@/lib/next-meal";
+import type { MealSlot } from "@/lib/db-types";
 import { SubmitButton } from "@/components/submit-button";
 import { getGymToday } from "@/lib/gym/data";
 import { markTodayDone, startSession } from "./gym/actions";
@@ -21,18 +24,22 @@ const SLOT_LABEL: Record<string, string> = {
   snack: "Evening snack",
   dinner: "Dinner · family",
 };
-const SLOT_ORDER = ["breakfast", "lunch", "snack", "dinner"];
+const SLOT_ORDER: MealSlot[] = ["breakfast", "lunch", "snack", "dinner"];
 
 export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const profile = await requireFullProfile();
   const supabase = await createClient();
-  const today = istDateISO();
+  const now = new Date();
+  const today = istDateISO(now);
 
   // The diary can look at any day (?d=YYYY-MM-DD), including future days that
   // were logged ahead of time (AI "tomorrow" logs, planned meals).
-  const { d } = await searchParams;
+  const { d, add } = await searchParams;
   const diaryDay =
     typeof d === "string" && isDiaryDateISO(d) ? d : today;
+  const initialAdding = typeof add === "string" && SLOT_ORDER.includes(add as MealSlot)
+    ? add as MealSlot
+    : null;
 
   // Start the gym reads now so they overlap the household/plan queries.
   const gymTodayPromise = getGymToday(profile, today);
@@ -67,48 +74,71 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const gymToday = await gymTodayPromise;
   const dayTargets = gymToday.fuel ?? targets;
 
-  // This week's plan entries for today: mine + shared
-  const { data: plan } = await supabase
+  // Today plus tomorrow's breakfast powers the next-meal card. Sunday needs
+  // both plan weeks, so query the two week starts rather than assuming one.
+  const tomorrow = shiftDiaryDate(today, 1);
+  const weekStarts = [...new Set([mondayOf(today), mondayOf(tomorrow)])];
+  const { data: plans } = await supabase
     .from("weekly_plans")
     .select("id")
     .eq("household_id", profile.household_id!)
-    .eq("week_start", mondayOf(today))
-    .maybeSingle();
-  const { data: entries } = plan
+    .in("week_start", weekStarts);
+  const planIds = (plans ?? []).map((p) => p.id);
+  const { data: entries } = planIds.length > 0
     ? await supabase
         .from("plan_entries")
-        .select("id, slot, recipe_id, member_id, status, servings_base, member_portions, recipes(title), recipe_nutrition(kcal)")
-        .eq("plan_id", plan.id)
-        .eq("entry_date", today)
+        .select("id, entry_date, slot, recipe_id, member_id, status, servings_base, member_portions, recipes(title), recipe_nutrition(kcal)")
+        .in("plan_id", planIds)
+        .in("entry_date", [today, tomorrow])
     : { data: null };
   const myEntries = (entries ?? []).filter(
     (e: { member_id: string | null }) => e.member_id === profile.id || e.member_id === null,
   );
 
-  // Named recipe nutrition comes through the embed
-  const myEntriesTyped = (myEntries ?? []).map((e: unknown) => {
+  // Named recipe nutrition comes through the embed.
+  const mealEntries: NextMealPlanEntry[] = myEntries.map((e: unknown) => {
     const row = e as {
-      id: string; slot: string; status: string; member_id: string | null; recipe_id: string;
+      id: string; entry_date: string; slot: MealSlot; status: string; member_id: string | null; recipe_id: string;
       servings_base: number; member_portions: Record<string, number> | null;
       recipes: { title: string } | { title: string }[] | null;
       recipe_nutrition: { kcal: number } | { kcal: number }[] | null;
     };
     const title = Array.isArray(row.recipes) ? row.recipes[0]?.title : row.recipes?.title;
     const kcalRow = Array.isArray(row.recipe_nutrition) ? row.recipe_nutrition[0] : row.recipe_nutrition;
-    const portion =
-      row.member_portions?.[profile.id] ?? (row.member_id ? Number(row.servings_base) : 1) ?? 1;
     return {
-      id: row.id, slot: row.slot, status: row.status, title: title ?? "Recipe",
+      id: row.id,
+      entryDate: row.entry_date,
+      slot: row.slot,
+      status: row.status,
+      memberId: row.member_id,
+      title: title ?? "Recipe",
       recipeId: row.recipe_id,
-      kcal: kcalRow ? Math.round(Number(kcalRow.kcal) * portion) : null,
+      kcalPerServing: kcalRow ? Number(kcalRow.kcal) : null,
+      servingsBase: Number(row.servings_base),
+      memberPortions: row.member_portions,
     };
   });
+  const myEntriesTyped = mealEntries
+    .filter((entry) => entry.entryDate === today)
+    .map((entry) => {
+      const details = mealDetailsFor(entry, profile.id);
+      return {
+        id: entry.id,
+        slot: entry.slot,
+        status: entry.status,
+        title: entry.title,
+        recipeId: entry.recipeId,
+        kcal: details.kcal,
+      };
+    });
+  const nextMeal = selectNextMeal(mealEntries, profile.id, now);
 
   const loggedKcal = intake.reduce((s, i) => s + i.kcal, 0);
   const viewingToday = diaryDay === today;
 
   return (
     <div className="@container w-full space-y-4">
+      <NextMealCard selection={nextMeal} today={today} timeLabel={istTimeHHMM(now)} />
       <WeighInReminder weighInTime={profile.weigh_in_time} />
 
       {/* Top strip: greeting + weigh-in + training */}
@@ -267,7 +297,14 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         )}
       </section>
 
-      <IntakeDiary key={diaryDay} date={diaryDay} today={today} items={intake} targets={dayTargets ?? null} />
+      <IntakeDiary
+        key={`${diaryDay}:${initialAdding ?? "none"}`}
+        date={diaryDay}
+        today={today}
+        items={intake}
+        targets={dayTargets ?? null}
+        initialAdding={initialAdding}
+      />
         </div>
 
         <div className="@container space-y-4">

@@ -17,6 +17,12 @@ export function istHour(date: Date = new Date()): number {
   return new Date(date.getTime() + IST_OFFSET_MS).getUTCHours();
 }
 
+/** Minutes since midnight on the IST wall clock (0–1439). */
+export function istMinutes(date: Date = new Date()): number {
+  const ist = new Date(date.getTime() + IST_OFFSET_MS);
+  return ist.getUTCHours() * 60 + ist.getUTCMinutes();
+}
+
 /** Valid calendar-day string for diary/meal actions (past, today or future). */
 export function isDiaryDateISO(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

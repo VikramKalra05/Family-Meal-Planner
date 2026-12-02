@@ -59,19 +59,21 @@ interface DiaryProps {
   today: string;
   items: IntakeItem[];
   targets: NutrientTargets | null;
+  /** Optional deep-link target from the next-meal card. */
+  initialAdding?: MealSlot | null;
 }
 
 /**
  * HealthifyMe-style food diary: per-item macros, meal sections, a macro
  * "analysis" view, and edits that actually fix a mis-logged day.
  */
-export function IntakeDiary({ date, today, items, targets }: DiaryProps) {
+export function IntakeDiary({ date, today, items, targets, initialAdding = null }: DiaryProps) {
   const router = useRouter();
   const day = totals(items);
   const t = targetsToTotals(targets);
   const left = remaining(day.kcal, t?.kcal);
   const [view, setView] = useState<"meal" | "macro">("meal");
-  const [adding, setAdding] = useState<MealSlot | null>(null);
+  const [adding, setAdding] = useState<MealSlot | null>(initialAdding);
   const [editing, setEditing] = useState<string | null>(null);
 
   const isToday = date === today;
@@ -82,7 +84,7 @@ export function IntakeDiary({ date, today, items, targets }: DiaryProps) {
   }
 
   return (
-    <section className="@container rounded-none border-2 border-neutral-900 bg-white shadow-[4px_4px_0_#111]">
+    <section id="intake" className="@container rounded-none border-2 border-neutral-900 bg-white shadow-[4px_4px_0_#111]">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-neutral-900 bg-yellow-100 px-5 py-3">
         <div>
           <h2 className="text-sm font-extrabold uppercase tracking-widest text-neutral-700">Meals &amp; intake</h2>

@@ -4,6 +4,7 @@ import {
   isDiaryDateISO,
   istDateISO,
   istHour,
+  istMinutes,
   istTimeHHMM,
   parseDateHint,
   shiftDiaryDate,
@@ -23,6 +24,7 @@ describe("IST date helpers", () => {
   it("returns IST wall-clock hours and time", () => {
     const t = new Date("2026-11-04T02:15:00Z"); // 07:45 IST
     expect(istHour(t)).toBe(7);
+    expect(istMinutes(t)).toBe(7 * 60 + 45);
     expect(istTimeHHMM(t)).toBe("07:45");
   });
 
