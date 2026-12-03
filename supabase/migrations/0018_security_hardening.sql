@@ -165,7 +165,7 @@ create or replace function rotate_household_invite_code()
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_uid uuid := auth.uid();
