@@ -25,3 +25,7 @@ export const logUsualSchema = z.object({
   usualId: z.string().uuid("That usual is no longer available"),
   date: z.string().refine(isDiaryDateISO, "Use a valid calendar date"),
 });
+
+export const deleteUsualSchema = z.object({
+  usualId: z.string().uuid("That usual is no longer available"),
+});

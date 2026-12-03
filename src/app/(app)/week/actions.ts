@@ -201,45 +201,74 @@ export async function setEntryStatusAction(formData: FormData): Promise<void> {
     .safeParse(Object.fromEntries(formData));
   if (!parsed.success) return;
   const supabase = await createClient();
-  await supabase.from("plan_entries").update({ status: parsed.data.status }).eq("id", parsed.data.entryId);
 
-  // Eating a planned dish writes an intake log — actuals vs targets stay true.
-  if (parsed.data.status === "eaten") {
-    const { data: entry } = await supabase
+  // Read before writing: personal entries belong to one member, and the old
+  // status tells us whether this is a real state change.
+  const { data: entry } = await supabase
+    .from("plan_entries")
+    .select("entry_date, slot, recipe_id, member_id, servings_base, member_portions, status")
+    .eq("id", parsed.data.entryId)
+    .maybeSingle();
+  if (!entry) return;
+  if (entry.member_id !== null && entry.member_id !== profile.id) return;
+
+  if (entry.status !== parsed.data.status) {
+    await supabase
       .from("plan_entries")
-      .select("entry_date, slot, recipe_id, member_id, servings_base, member_portions")
-      .eq("id", parsed.data.entryId)
-      .maybeSingle();
-    if (!entry) return;
-    const { data: nut } = await supabase
-      .from("recipe_nutrition")
-      .select("kcal, protein_g, carbs_g, fat_g, fiber_g")
-      .eq("recipe_id", entry.recipe_id)
-      .maybeSingle();
-    if (nut && (entry.member_id === null || entry.member_id === profile.id)) {
-      // Only the eater's own entries write intake. Marking someone else's
-      // personal meal as eaten must not log that dish against the caller.
-      // (intake_logs RLS is self-only anyway.)
-      // The eater eats THEIR portion, not the whole batch: shared dinners are
-      // per-member scaled, so read the multiplier from member_portions.
-      const portions = (entry.member_portions ?? {}) as Record<string, number>;
-      const factor =
-        portions[profile.id] ??
-        (entry.member_id === profile.id ? Number(entry.servings_base) : 1);
-      await supabase.from("intake_logs").insert({
-        member_id: profile.id,
-        logged_on: entry.entry_date,
-        slot: entry.slot,
-        recipe_id: entry.recipe_id,
-        description: "from plan",
-        kcal: Number(nut.kcal) * factor,
-        protein_g: Number(nut.protein_g) * factor,
-        carbs_g: Number(nut.carbs_g) * factor,
-        fat_g: Number(nut.fat_g) * factor,
-        fiber_g: nut.fiber_g == null ? null : Number(nut.fiber_g) * factor,
-        source: "plan",
-      });
-    }
+      .update({ status: parsed.data.status })
+      .eq("id", parsed.data.entryId);
+  }
+
+  if (parsed.data.status !== "eaten") {
+    revalidatePath("/week");
+    revalidatePath("/");
+    return;
+  }
+
+  // One plan-sourced intake per member/day/slot: retries, double-clicks and a
+  // second member logging the same shared dish are all safe.
+  const { data: existing } = await supabase
+    .from("intake_logs")
+    .select("id")
+    .eq("member_id", profile.id)
+    .eq("logged_on", entry.entry_date)
+    .eq("slot", entry.slot)
+    .eq("source", "plan")
+    .limit(1);
+  if ((existing ?? []).length > 0) {
+    revalidatePath("/week");
+    revalidatePath("/");
+    return;
+  }
+
+  const { data: nut } = await supabase
+    .from("recipe_nutrition")
+    .select("kcal, protein_g, carbs_g, fat_g, fiber_g")
+    .eq("recipe_id", entry.recipe_id)
+    .maybeSingle();
+  if (nut) {
+    // Only the eater's own entries write intake. Marking someone else's
+    // personal meal as eaten must not log that dish against the caller.
+    // (intake_logs RLS is self-only anyway.)
+    // The eater eats THEIR portion, not the whole batch: shared dinners are
+    // per-member scaled, so read the multiplier from member_portions.
+    const portions = (entry.member_portions ?? {}) as Record<string, number>;
+    const factor =
+      portions[profile.id] ??
+      (entry.member_id === profile.id ? Number(entry.servings_base) : 1);
+    await supabase.from("intake_logs").insert({
+      member_id: profile.id,
+      logged_on: entry.entry_date,
+      slot: entry.slot,
+      recipe_id: entry.recipe_id,
+      description: "from plan",
+      kcal: Number(nut.kcal) * factor,
+      protein_g: Number(nut.protein_g) * factor,
+      carbs_g: Number(nut.carbs_g) * factor,
+      fat_g: Number(nut.fat_g) * factor,
+      fiber_g: nut.fiber_g == null ? null : Number(nut.fiber_g) * factor,
+      source: "plan",
+    });
   }
   revalidatePath("/week");
   revalidatePath("/");

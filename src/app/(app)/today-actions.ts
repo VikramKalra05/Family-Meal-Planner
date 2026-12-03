@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { chatJson, resolveProvider, ProviderError } from "@/lib/ai/provider";
-import { candidatesFor, type PlannerMember, type SlotKey } from "@/lib/planner";
+import { candidatesFor, ingredientNamesFromItems, type PlannerMember, type PlannerRecipe, type SlotKey } from "@/lib/planner";
 import { checkRate, rateLimited } from "@/lib/rate-limit";
 import { requireFullProfile } from "@/lib/profile";
 import { safeDbError } from "@/lib/errors";
@@ -20,6 +20,11 @@ import {
 } from "@/lib/ai/meal-parse";
 import type { MealSlot } from "@/lib/db-types";
 import { findIntakeMatch, type IntakeMatchRow } from "@/lib/intake-match";
+
+/** PostgREST returns a to-one embed as an object; tolerate legacy array shapes too. */
+function firstEmbed<T>(value: T | T[] | null): T | null {
+  return Array.isArray(value) ? value[0] ?? null : value;
+}
 
 export type AiLogDraft =
   | { kind: "log"; items: MealParseItem[]; slot: MealSlot; date: string }
@@ -124,22 +129,38 @@ export async function cravingAction(
         .eq("member_id", profile.id);
       const { data: recipes } = await supabase
         .from("recipes")
-        .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(ingredients(name))");
+        .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(freeform_name, ingredients(name))");
 
-      const plannerRecipes = (recipes ?? [])
-        .filter((r) => r.recipe_nutrition?.[0])
-        .map((r) => ({
+      const plannerRecipes: PlannerRecipe[] = (recipes ?? []).flatMap((r) => {
+        const nut = firstEmbed(r.recipe_nutrition as unknown as
+          | { kcal: number; protein_g: number; fiber_g: number | null }
+          | { kcal: number; protein_g: number; fiber_g: number | null }[]
+          | null);
+        if (!nut) return []; // never rank an unrated recipe
+        const items = (r.recipe_items ?? []) as unknown as {
+          freeform_name: string | null;
+          ingredients: { name: string } | { name: string }[] | null;
+        }[];
+        return [{
           id: r.id,
           title: r.title,
           isVeg: r.is_veg,
           servings: r.servings,
           prepMinutes: r.prep_minutes,
-          kcal: Number(r.recipe_nutrition[0].kcal),
-          proteinG: Number(r.recipe_nutrition[0].protein_g),
-          fiberG: Number(r.recipe_nutrition[0].fiber_g ?? 0),
-          ingredientNames: (r.recipe_items ?? []).map((i: { ingredients: { name: string }[] | null }) => (i.ingredients?.[0]?.name ?? "")),
+          kcal: Number(nut.kcal),
+          proteinG: Number(nut.protein_g),
+          fiberG: Number(nut.fiber_g ?? 0),
+          ingredientNames: ingredientNamesFromItems(
+            items.map((i) => ({
+              ingredientName: Array.isArray(i.ingredients)
+                ? i.ingredients[0]?.name
+                : i.ingredients?.name,
+              freeformName: i.freeform_name,
+            })),
+          ),
           ingredientIds: [],
-        }));
+        }];
+      });
 
       const plannerMember: PlannerMember = {
         id: profile.id,

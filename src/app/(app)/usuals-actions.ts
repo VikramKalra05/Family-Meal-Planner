@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireFullProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
 import { safeDbError } from "@/lib/errors";
-import { logUsualSchema, saveUsualSchema } from "@/lib/usual-schemas";
+import { deleteUsualSchema, logUsualSchema, saveUsualSchema } from "@/lib/usual-schemas";
 import {
   deriveUsualFromIntake,
   hasUsualCapacity,
@@ -82,6 +82,29 @@ export async function saveUsualAction(
 
   revalidatePath("/");
   return done(existing ? `Updated ${draft.label}` : `Saved ${draft.label}`);
+}
+
+/** Deletes one of the caller's templates; RLS and the explicit filters agree. */
+export async function deleteUsualAction(
+  _prev: IntakeEditState,
+  formData: FormData,
+): Promise<IntakeEditState> {
+  const profile = await requireFullProfile();
+  const parsed = deleteUsualSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "That usual is no longer available");
+  if (profile.role === "staff") return fail("Usuals are available for family members only");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("meal_templates")
+    .delete()
+    .eq("id", parsed.data.usualId)
+    .eq("member_id", profile.id)
+    .eq("household_id", profile.household_id!);
+  if (error) return fail(safeDbError(error, "Could not remove this usual", "usuals.delete"));
+
+  revalidatePath("/");
+  return done("Usual removed");
 }
 
 /** Logs the server-loaded template once; no form macros and no AI provider involved. */

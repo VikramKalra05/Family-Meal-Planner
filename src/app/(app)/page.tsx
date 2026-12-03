@@ -8,7 +8,7 @@ import { mondayOf } from "@/lib/planner";
 import { formatIstDate, isDiaryDateISO, istDateISO, istTimeHHMM, shiftDiaryDate } from "@/lib/date";
 import { WeighInReminder } from "@/components/weigh-in-reminder";
 import { NextMealCard } from "@/components/next-meal-card";
-import { mealDetailsFor, selectNextMeal, type NextMealPlanEntry } from "@/lib/next-meal";
+import { mealDetailsFor, mealSlotKey, selectNextMeal, type NextMealPlanEntry } from "@/lib/next-meal";
 import type { MealSlot } from "@/lib/db-types";
 import type { MealTemplate } from "@/lib/usuals";
 import { isMissingSchemaError, safeDbError } from "@/lib/errors";
@@ -54,7 +54,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         .eq("household_id", profile.household_id!)
         .limit(20);
 
-  const [householdRes, todayLogRes, latestLogRes, logsRes, usualsRes] = await Promise.all([
+  const [householdRes, todayLogRes, latestLogRes, logsRes, todaySlotsRes, usualsRes] = await Promise.all([
     supabase.from("households").select("*").eq("id", profile.household_id!).single(),
     supabase.from("weight_logs").select("weight_kg").eq("member_id", profile.id).eq("logged_on", today).maybeSingle(),
     supabase
@@ -70,6 +70,11 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       .eq("member_id", profile.id)
       .eq("logged_on", diaryDay)
       .order("created_at", { ascending: true }),
+    supabase
+      .from("intake_logs")
+      .select("slot")
+      .eq("member_id", profile.id)
+      .eq("logged_on", today),
     usualsPromise,
   ]);
   const household = householdRes.data;
@@ -80,9 +85,14 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
       slot: row.slot as string | null,
     }),
   );
+  const todayLoggedSlots = new Set<string>();
+  for (const row of todaySlotsRes.data ?? []) {
+    if (row.slot) todayLoggedSlots.add(mealSlotKey(today, row.slot as MealSlot));
+  }
   if (usualsRes.error && !isMissingSchemaError(usualsRes.error, "meal_templates")) {
     safeDbError(usualsRes.error, "Could not load usuals", "usuals.list");
   }
+  const usualsAvailable = !usualsRes.error || !isMissingSchemaError(usualsRes.error, "meal_templates");
   const usuals: MealTemplate[] = (usualsRes.error ? [] : (usualsRes.data ?? [])).map((row) => ({
     ...row,
     kcal: Number(row.kcal),
@@ -152,9 +162,10 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         title: entry.title,
         recipeId: entry.recipeId,
         kcal: details.kcal,
+        logged: todayLoggedSlots.has(mealSlotKey(today, entry.slot)),
       };
     });
-  const nextMeal = selectNextMeal(mealEntries, profile.id, now);
+  const nextMeal = selectNextMeal(mealEntries, profile.id, now, todayLoggedSlots);
 
   const loggedKcal = intake.reduce((s, i) => s + i.kcal, 0);
   const viewingToday = diaryDay === today;
@@ -327,6 +338,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         items={intake}
         targets={dayTargets ?? null}
         usuals={usuals}
+        usualsAvailable={profile.role !== "staff" && usualsAvailable}
         initialAdding={initialAdding}
       />
         </div>
@@ -363,7 +375,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                   </p>
                 )}
               </div>
-              {entry && entry.status !== "eaten" ? (
+              {entry && !entry.logged ? (
                 <form action={setEntryStatusAction} className="shrink-0">
                   <input type="hidden" name="entryId" value={entry.id} />
                   <input type="hidden" name="status" value="eaten" />

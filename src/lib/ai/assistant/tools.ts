@@ -5,6 +5,7 @@ import {
   buildShoppingList,
   candidatesFor,
   generateWeek,
+  ingredientNamesFromItems,
   isRecipeSafeFor,
   mondayOf,
   portionFor,
@@ -742,14 +743,17 @@ export async function executeMutationAction(
     case "swap_dish": {
       const { data: recipeRow } = await supabase
         .from("recipes")
-        .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(ingredients(name))")
+        .select("id, title, is_veg, servings, prep_minutes, recipe_nutrition(kcal, protein_g, fiber_g), recipe_items(freeform_name, ingredients(name))")
         .eq("id", action.new_recipe_id)
         .maybeSingle();
       const rawNut = recipeRow?.recipe_nutrition as unknown;
       const nut = (Array.isArray(rawNut) ? rawNut[0] : rawNut) as { kcal: number; protein_g: number; fiber_g: number | null } | null;
       if (!recipeRow || !nut) return { ok: false, message: "That replacement recipe was not found (or has no nutrition)." };
 
-      const items = (recipeRow.recipe_items ?? []) as unknown as { ingredients: { name: string } | null }[];
+      const items = (recipeRow.recipe_items ?? []) as unknown as {
+        freeform_name: string | null;
+        ingredients: { name: string } | { name: string }[] | null;
+      }[];
       const candidate: PlannerRecipe = {
         id: recipeRow.id,
         title: recipeRow.title,
@@ -759,7 +763,14 @@ export async function executeMutationAction(
         kcal: Number(nut.kcal),
         proteinG: Number(nut.protein_g),
         fiberG: nut.fiber_g == null ? 0 : Number(nut.fiber_g),
-        ingredientNames: items.map((i) => i.ingredients?.name ?? "").filter(Boolean),
+        ingredientNames: ingredientNamesFromItems(
+          items.map((i) => ({
+            ingredientName: Array.isArray(i.ingredients)
+              ? i.ingredients[0]?.name
+              : i.ingredients?.name,
+            freeformName: i.freeform_name,
+          })),
+        ),
         ingredientIds: [],
       };
 

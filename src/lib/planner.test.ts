@@ -149,6 +149,33 @@ describe("eggetarian diet safety", () => {
     );
     expect(out.map((candidate) => candidate.recipe.id)).toEqual(["free-egg"]);
   });
+
+  it("detects regional meat/fish names and non-veg ingredients", () => {
+    for (const name of [
+      "murg curry", "murgh masala", "machli fry", "jhinga", "kolambi",
+      "buff", "buffalo", "oyster", "gelatin", "lard", "tallow", "chorizo",
+    ]) {
+      expect(containsMeatOrFish([name]), name).toBe(true);
+    }
+  });
+
+  it("lets ingredient names override a mis-flagged veg recipe", () => {
+    const misflaggedMeat = recipe("misflagged-meat", "Chicken with a veg flag", {
+      isVeg: true,
+      ingredientNames: ["chicken"],
+    });
+    const misflaggedEgg = recipe("misflagged-egg", "Egg with a veg flag", {
+      isVeg: true,
+      ingredientNames: ["egg"],
+    });
+    const vegetarian = member("veg", { diet: "veg" });
+    const eggetarian = member("egg", { diet: "egg" });
+
+    expect(isRecipeSafeFor(misflaggedMeat, vegetarian)).toBe(false);
+    expect(isRecipeSafeFor(misflaggedMeat, eggetarian)).toBe(false);
+    expect(isRecipeSafeFor(misflaggedEgg, vegetarian)).toBe(false);
+    expect(isRecipeSafeFor(misflaggedEgg, eggetarian)).toBe(true);
+  });
 });
 
 describe("portionFor", () => {

@@ -9,7 +9,7 @@ import {
   updateIntakeItem,
   type IntakeEditState,
 } from "./intake-actions";
-import { logUsualAction, saveUsualAction } from "./usuals-actions";
+import { deleteUsualAction, logUsualAction, saveUsualAction } from "./usuals-actions";
 import { SubmitButton } from "@/components/submit-button";
 import { DatePicker } from "@/components/date-picker";
 import { deriveUsualFromIntake, rankUsualsForSlot, type MealTemplate } from "@/lib/usuals";
@@ -63,6 +63,8 @@ interface DiaryProps {
   items: IntakeItem[];
   targets: NutrientTargets | null;
   usuals: MealTemplate[];
+  /** False when migration 0019 is not applied yet; hide save/delete UI. */
+  usualsAvailable?: boolean;
   /** Optional deep-link target from the next-meal card. */
   initialAdding?: MealSlot | null;
 }
@@ -71,7 +73,7 @@ interface DiaryProps {
  * HealthifyMe-style food diary: per-item macros, meal sections, a macro
  * "analysis" view, and edits that actually fix a mis-logged day.
  */
-export function IntakeDiary({ date, today, items, targets, usuals, initialAdding = null }: DiaryProps) {
+export function IntakeDiary({ date, today, items, targets, usuals, usualsAvailable = true, initialAdding = null }: DiaryProps) {
   const router = useRouter();
   const day = totals(items);
   const t = targetsToTotals(targets);
@@ -85,6 +87,16 @@ export function IntakeDiary({ date, today, items, targets, usuals, initialAdding
 
   function go(next: string) {
     router.push(next === today ? "/" : `/?d=${next}`);
+  }
+
+  /** Close the add form and drop the one-shot `add` deep link from the URL. */
+  function closeAdd() {
+    setAdding(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("add")) {
+      url.searchParams.delete("add");
+      router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+    }
   }
 
   return (
@@ -206,7 +218,11 @@ export function IntakeDiary({ date, today, items, targets, usuals, initialAdding
                   type="button"
                   onClick={() => {
                     setEditing(null);
-                    setAdding(adding === group.slot ? null : group.slot);
+                    if (adding === group.slot) {
+                      closeAdd();
+                    } else {
+                      setAdding(group.slot);
+                    }
                   }}
                   aria-expanded={adding === group.slot}
                   className={smallBtn}
@@ -222,7 +238,8 @@ export function IntakeDiary({ date, today, items, targets, usuals, initialAdding
                   today={today}
                   slot={group.slot}
                   usuals={usuals}
-                  onSaved={() => setAdding(null)}
+                  usualsAvailable={usualsAvailable}
+                  onSaved={closeAdd}
                 />
               )}
 
@@ -239,6 +256,7 @@ export function IntakeDiary({ date, today, items, targets, usuals, initialAdding
                     today={today}
                     slot={item.slot ?? group.slot}
                     item={item}
+                    usualsAvailable={usualsAvailable}
                     onSaved={() => setEditing(null)}
                   />
                 ) : (
@@ -272,7 +290,7 @@ export function IntakeDiary({ date, today, items, targets, usuals, initialAdding
                       <button
                         type="button"
                         onClick={() => {
-                          setAdding(null);
+                          closeAdd();
                           setEditing(item.id);
                         }}
                         aria-label={`Edit ${item.description ?? "item"}`}
@@ -373,7 +391,50 @@ export function IntakeDiary({ date, today, items, targets, usuals, initialAdding
           })}
         </div>
       )}
+
+      {usualsAvailable && <ManageUsuals usuals={usuals} />}
     </section>
+  );
+}
+
+/** Delete one of the member's saved usuals; the cap is useless without this. */
+function ManageUsuals({ usuals }: { usuals: MealTemplate[] }) {
+  const [state, action, pending] = useActionState(deleteUsualAction, init);
+  if (usuals.length === 0) return null;
+
+  return (
+    <details className="border-t-2 border-neutral-900 bg-neutral-50 px-5 py-2">
+      <summary className="inline-flex min-h-[44px] cursor-pointer items-center text-[10px] font-extrabold uppercase tracking-wide text-neutral-600">
+        Manage usuals · {usuals.length}
+      </summary>
+      <ul className="space-y-2 pb-2">
+        {usuals.map((usual) => (
+          <li
+            key={usual.id}
+            className="flex flex-wrap items-center justify-between gap-2 border-2 border-neutral-900 bg-white px-3 py-2"
+          >
+            <span className="min-w-0 truncate text-xs font-bold">
+              {usual.label}
+              <span className="ml-2 font-semibold text-neutral-500">
+                {SLOT_LABEL[usual.slot]} · {Math.round(usual.kcal)} kcal
+              </span>
+            </span>
+            <form action={action}>
+              <input type="hidden" name="usualId" value={usual.id} />
+              <button
+                type="submit"
+                disabled={pending}
+                className="min-h-[36px] rounded-none border-2 border-neutral-900 bg-white px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-red-700 hover:bg-red-100 disabled:opacity-50"
+              >
+                {pending ? "…" : "Remove"}
+              </button>
+            </form>
+          </li>
+        ))}
+      </ul>
+      {state.error && <p className="pb-2 text-[11px] font-bold text-red-700">{state.error}</p>}
+      {state.ok && <p className="pb-2 text-[11px] font-bold text-emerald-700">{state.ok}</p>}
+    </details>
   );
 }
 
@@ -385,6 +446,7 @@ function ItemForm({
   slot,
   item,
   usuals = [],
+  usualsAvailable = true,
   onSaved,
 }: {
   mode: "add" | "edit";
@@ -393,6 +455,7 @@ function ItemForm({
   slot: MealSlot;
   item?: IntakeItem;
   usuals?: MealTemplate[];
+  usualsAvailable?: boolean;
   onSaved: () => void;
 }) {
   const [selectedUsual, setSelectedUsual] = useState<MealTemplate | null>(null);
@@ -618,14 +681,18 @@ function ItemForm({
           {state.error && <p className="nb-shake text-[11px] font-bold text-red-700">{state.error}</p>}
         </div>
       </form>
-      {mode === "edit" && item && <SaveUsualForm item={item} slot={item.slot ?? slot} />}
+      {mode === "edit" && item && usualsAvailable && <SaveUsualForm item={item} slot={item.slot ?? slot} />}
     </>
   );
 }
 
 /** Compact inline save form; kept outside the edit form to avoid nested forms. */
 function SaveUsualForm({ item, slot }: { item: IntakeItem; slot: MealSlot }) {
-  const draft = deriveUsualFromIntake([item], slot);
+  const draft = deriveUsualFromIntake(
+    [item],
+    slot,
+    item.source === "plan" ? "My usual" : undefined,
+  );
   const [state, action, pending] = useActionState(saveUsualAction, init);
   const labelId = `usual-label-${item.id}`;
 

@@ -88,11 +88,13 @@ const EGG_PATTERN = /(^|\W)eggs?(\W|$)/i;
 // Name-based and deliberately conservative: custom recipes do not have a
 // reliable meat/fish taxonomy, so an uncertain eggetarian dish is excluded.
 const MEAT_FISH_TERMS = [
-  "chicken", "mutton", "lamb", "beef", "pork", "veal", "goat", "duck", "turkey", "quail",
-  "meat", "fish", "shellfish", "seafood", "rohu", "rawas", "surmai", "pomfret", "hilsa",
-  "ilish", "katla", "bangda", "mackerel", "sardine", "salmon", "tuna", "trout", "basa",
-  "bhetki", "bekti", "parshe", "pabda", "tangra", "bombay duck", "bombil", "anchovy",
-  "anchovies", "prawn", "shrimp", "crab", "squid", "keema", "sausage", "bacon", "ham",
+  "chicken", "murg", "murgh", "mutton", "lamb", "beef", "buff", "buffalo", "pork", "veal",
+  "goat", "duck", "turkey", "quail", "meat", "fish", "machli", "machhli", "shellfish",
+  "seafood", "oyster", "rohu", "rawas", "surmai", "pomfret", "hilsa", "ilish", "katla",
+  "bangda", "mackerel", "sardine", "salmon", "tuna", "trout", "basa", "bhetki", "bekti",
+  "parshe", "pabda", "tangra", "bombay duck", "bombil", "anchovy", "anchovies", "prawn",
+  "jhinga", "kolambi", "shrimp", "crab", "squid", "keema", "sausage", "bacon", "ham",
+  "chorizo", "salami", "pepperoni", "gelatin", "gelatine", "lard", "tallow",
 ];
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const MEAT_FISH_PATTERN = new RegExp(
@@ -122,8 +124,14 @@ export function ingredientNamesFromItems(
 
 function dietAllows(recipe: PlannerRecipe, diet: PlannerMember["diet"]): boolean {
   if (diet === "non_veg") return true;
-  if (recipe.isVeg) return true;
-  return diet === "egg" && containsEgg(recipe.ingredientNames) && !containsMeatOrFish(recipe.ingredientNames);
+
+  // Ingredient names override the flag: a mis-flagged "veg" recipe that lists
+  // chicken must never pass a vegetarian or eggetarian filter.
+  if (containsMeatOrFish(recipe.ingredientNames)) return false;
+  if (diet === "veg") return recipe.isVeg && !containsEgg(recipe.ingredientNames);
+
+  // Eggetarian: veg dishes are fine; a non-veg dish must prove it is egg-based.
+  return recipe.isVeg || containsEgg(recipe.ingredientNames);
 }
 
 export interface ScoredCandidate {

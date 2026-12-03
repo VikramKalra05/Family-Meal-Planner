@@ -96,7 +96,7 @@ export function NextMealCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-600">
-            Next meal · {SLOT_LABEL[meal.slot]}{meal.shared ? " · family" : ""}
+            {selection.late ? "Late log" : "Next meal"} · {SLOT_LABEL[meal.slot]}{meal.shared ? " · family" : ""}
           </p>
           <div className="mt-1">
             <h2 id="next-meal-title" className="text-xl font-extrabold leading-tight">
@@ -129,6 +129,11 @@ export function NextMealCard({
           Swap
         </Link>
       </div>
+      {selection.late && (
+        <p className="mt-3 text-xs font-semibold text-neutral-700">
+          The dinner window closed at 22:30 — log it here if you ate late.
+        </p>
+      )}
     </section>
   );
 }

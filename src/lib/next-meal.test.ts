@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   mealDetailsFor,
+  mealSlotKey,
   portionForEntry,
   selectNextMeal,
   slotForNow,
@@ -116,6 +117,34 @@ describe("selectNextMeal", () => {
         atIst("23:00"),
       ),
     ).toMatchObject({ kind: "done", tomorrowBreakfast: null });
+  });
+
+  it("keeps a shared dish actionable for a member who has not logged it", () => {
+    const shared = entry("shared-dinner", {
+      slot: "dinner",
+      memberId: null,
+      status: "eaten",
+      title: "Family curry",
+    });
+    expect(selectNextMeal([shared], "me", atIst("19:00"))).toMatchObject({
+      kind: "meal",
+      meal: { id: "shared-dinner", title: "Family curry" },
+    });
+    expect(
+      selectNextMeal([shared], "me", atIst("19:00"), new Set([mealSlotKey(TODAY, "dinner")])),
+    ).toMatchObject({ kind: "done" });
+  });
+
+  it("offers an uneaten dinner after 22:30 instead of claiming the day is done", () => {
+    const dinner = entry("dinner", { slot: "dinner", title: "Late dal" });
+    expect(selectNextMeal([dinner], "me", atIst("22:45"))).toMatchObject({
+      kind: "meal",
+      late: true,
+      meal: { id: "dinner", title: "Late dal" },
+    });
+    expect(
+      selectNextMeal([dinner], "me", atIst("22:45"), new Set([mealSlotKey(TODAY, "dinner")])),
+    ).toMatchObject({ kind: "done" });
   });
 });
 
