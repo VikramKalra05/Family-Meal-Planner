@@ -1,4 +1,5 @@
 import type { ActivityLevel, Goal, Profile } from "@/lib/db-types";
+import { firstEmbed } from "@/lib/supabase/embed";
 import { createClient } from "@/lib/supabase/server";
 import {
   aggregateIngredients,
@@ -88,14 +89,18 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
         member_portions: Record<string, number> | null;
         status: string;
         recipe_id: string;
-        recipes: { title: string; recipe_nutrition: { kcal: number; protein_g: number }[] | null } | null;
+        recipes: {
+          title: string;
+          recipe_nutrition: { kcal: number; protein_g: number } | { kcal: number; protein_g: number }[] | null;
+        } | null;
       };
       const entries = (plan.plan_entries ?? []) as unknown as Entry[];
       const byDay = new Map<string, unknown[]>();
       for (const e of entries) {
         const eater = e.member_id ? (names.get(e.member_id) ?? "member") : "family (shared)";
         const portion = e.member_id ? (e.member_portions ?? {})[e.member_id] ?? 1 : null;
-        const kcal = e.recipes?.recipe_nutrition?.[0]?.kcal != null ? Number(e.recipes.recipe_nutrition[0].kcal) : null;
+        const nut = firstEmbed(e.recipes?.recipe_nutrition);
+        const kcal = nut?.kcal != null ? Number(nut.kcal) : null;
         const list = byDay.get(e.entry_date) ?? [];
         list.push({
           entry_id: e.id,
@@ -138,7 +143,10 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
         member_id: string | null;
         member_portions: Record<string, number> | null;
         status: string;
-        recipes: { title: string; recipe_nutrition: { kcal: number; protein_g: number }[] | null } | null;
+        recipes: {
+          title: string;
+          recipe_nutrition: { kcal: number; protein_g: number } | { kcal: number; protein_g: number }[] | null;
+        } | null;
       };
       const entries = ((entriesRes?.data as { plan_entries: Entry[] } | null)?.plan_entries ?? []).filter(
         (e) => e.member_id === null || e.member_id === profile.id,
@@ -154,7 +162,8 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
           targets,
           planned: entries.map((e) => {
             const portion = e.member_id ? (e.member_portions ?? {})[e.member_id] ?? 1 : null;
-            const kcal = e.recipes?.recipe_nutrition?.[0]?.kcal != null ? Number(e.recipes.recipe_nutrition[0].kcal) : null;
+            const nut = firstEmbed(e.recipes?.recipe_nutrition);
+            const kcal = nut?.kcal != null ? Number(nut.kcal) : null;
             return {
               entry_id: e.id,
               slot: e.slot,
@@ -286,7 +295,8 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
       const { data } = await q;
       const results = (data ?? [])
         .map((r) => {
-          const n = (r.recipe_nutrition as unknown as { kcal: number; protein_g: number; fiber_g: number | null; carbs_g: number; fat_g: number }[] | null)?.[0];
+          type Nut = { kcal: number; protein_g: number; fiber_g: number | null; carbs_g: number; fat_g: number };
+          const n = firstEmbed(r.recipe_nutrition as unknown as Nut | Nut[] | null);
           if (!n) return null;
           const perServing = { kcal: Number(n.kcal), protein_g: Number(n.protein_g), carbs_g: Number(n.carbs_g), fat_g: Number(n.fat_g), fiber_g: n.fiber_g == null ? null : Number(n.fiber_g) };
           if (action.max_kcal != null && perServing.kcal > action.max_kcal) return null;
@@ -315,13 +325,20 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
       const isUuid = /^[0-9a-f-]{36}$/i.test(ref);
       const detailQuery = supabase
         .from("recipes")
-        .select("id, title, description, cuisine, servings, prep_minutes, is_veg, steps, notes, recipe_nutrition(kcal, protein_g, carbs_g, fat_g, fiber_g), recipe_items(quantity_g, unit, note, ingredients(name))");
+        .select("id, title, description, cuisine, servings, prep_minutes, is_veg, steps, notes, recipe_nutrition(kcal, protein_g, carbs_g, fat_g, fiber_g), recipe_items(quantity_g, unit, note, freeform_name, ingredients(name))");
       const { data: r } = await (isUuid ? detailQuery.eq("id", ref) : detailQuery.ilike("title", `%${ref}%`))
         .limit(1)
         .maybeSingle();
       if (!r) return { ok: false, message: `No recipe found for “${ref}”` };
-      const n = (r.recipe_nutrition as unknown as { kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number | null }[] | null)?.[0] ?? null;
-      const items = (r.recipe_items ?? []) as unknown as { quantity_g: number | null; unit: string | null; note: string | null; ingredients: { name: string } | null }[];
+      type DetailNut = { kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number | null };
+      const n = firstEmbed(r.recipe_nutrition as unknown as DetailNut | DetailNut[] | null);
+      const items = (r.recipe_items ?? []) as unknown as {
+        quantity_g: number | null;
+        unit: string | null;
+        note: string | null;
+        freeform_name: string | null;
+        ingredients: { name: string } | { name: string }[] | null;
+      }[];
       return {
         ok: true,
         message: `Looked up “${r.title}”`,
@@ -334,7 +351,11 @@ export async function executeReadAction(action: AssistantAction, profile: Profil
           prep_minutes: r.prep_minutes,
           veg: r.is_veg,
           per_serving: n,
-          ingredients: items.map((i) => ({ name: i.ingredients?.name ?? "?", qty: `${Number(i.quantity_g ?? 0)}${i.unit ?? "g"}`, note: i.note })),
+          ingredients: items.map((i) => ({
+            name: firstEmbed(i.ingredients)?.name ?? i.freeform_name ?? "?",
+            qty: `${Number(i.quantity_g ?? 0)}${i.unit ?? "g"}`,
+            note: i.note,
+          })),
           steps: r.steps,
           notes: r.notes,
         },

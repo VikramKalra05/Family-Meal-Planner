@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireFullProfile } from "@/lib/profile";
 import { mondayOf } from "@/lib/planner";
 import { formatIstDate, istDateISO } from "@/lib/date";
+import { firstEmbed } from "@/lib/supabase/embed";
 
 export const instant = false;
 
@@ -41,7 +42,7 @@ export default async function KitchenPage({
   const { data: entries } = plan
     ? await supabase
         .from("plan_entries")
-        .select("id, entry_date, slot, servings_base, status, recipes(title, steps, servings, recipe_items(quantity_g, unit, ingredients(name)))")
+        .select("id, entry_date, slot, servings_base, status, recipes(title, steps, servings, recipe_items(quantity_g, unit, freeform_name, ingredients(name)))")
         .eq("plan_id", plan.id)
     : { data: null };
 
@@ -91,7 +92,12 @@ export default async function KitchenPage({
                       title: string;
                       steps: string[];
                       servings: number;
-                      recipe_items: { quantity_g: number | null; unit: string | null; ingredients: { name: string }[] | null }[];
+                      recipe_items: {
+                        quantity_g: number | null;
+                        unit: string | null;
+                        freeform_name: string | null;
+                        ingredients: { name: string } | { name: string }[] | null;
+                      }[];
                     } | null;
                     if (!recipe) return null;
                     const factor = Number(e.servings_base) / Math.max(1, recipe.servings);
@@ -104,7 +110,7 @@ export default async function KitchenPage({
                         <ul className="mt-2 space-y-1 text-xs">
                           {(recipe.recipe_items ?? []).map((i, idx) => (
                             <li key={idx} className="flex justify-between gap-2">
-                              <span>{i.ingredients?.[0]?.name ?? "item"}</span>
+                              <span>{firstEmbed(i.ingredients)?.name ?? i.freeform_name ?? "item"}</span>
                               <span className="font-bold">
                                 {Math.round(Number(i.quantity_g ?? 0) * factor)} {i.unit ?? "g"}
                               </span>

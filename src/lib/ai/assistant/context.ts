@@ -1,4 +1,5 @@
 import type { Profile } from "@/lib/db-types";
+import { firstEmbed } from "@/lib/supabase/embed";
 import { createClient } from "@/lib/supabase/server";
 import { istDateISO, istTimeHHMM, formatIstDate } from "@/lib/date";
 import { mondayOf } from "@/lib/planner";
@@ -87,7 +88,10 @@ export async function buildContextSnapshot(profile: Profile): Promise<Record<str
     member_id: string | null;
     member_portions: Record<string, number> | null;
     status: string;
-    recipes: { title: string; recipe_nutrition: { kcal: number }[] | null } | null;
+    recipes: {
+      title: string;
+      recipe_nutrition: { kcal: number } | { kcal: number }[] | null;
+    } | null;
   };
   const plan = entriesRes?.data as { plan_entries: EntryRow[] } | null;
   const allEntries = plan?.plan_entries ?? [];
@@ -101,7 +105,8 @@ export async function buildContextSnapshot(profile: Profile): Promise<Record<str
     .filter((e) => e.entry_date === today)
     .map((e) => {
       const portion = e.member_id ? (e.member_portions ?? {})[e.member_id] ?? 1 : null;
-      const kcal = e.recipes?.recipe_nutrition?.[0]?.kcal != null ? Number(e.recipes.recipe_nutrition[0].kcal) : null;
+      const nut = firstEmbed(e.recipes?.recipe_nutrition);
+      const kcal = nut?.kcal != null ? Number(nut.kcal) : null;
       return {
         slot: e.slot,
         dish: e.recipes?.title ?? "?",

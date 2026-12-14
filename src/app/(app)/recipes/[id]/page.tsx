@@ -6,6 +6,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { PortionCalculator, type CalcIngredient, type CalcMember } from "./portion-calculator";
 import { requireFullProfile } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
+import { firstEmbed } from "@/lib/supabase/embed";
 import { dishEmoji, parseMediaUrl, placeholderGradient, recipeSearchLinks } from "@/lib/media";
 import { safeHttpUrl } from "@/lib/security";
 import { healthTags } from "@/lib/nutrition/health";
@@ -19,7 +20,8 @@ interface ItemRow {
   quantity_g: number | null;
   unit: string | null;
   note: string | null;
-  ingredients: Pick<Ingredient, "name" | "name_hi"> | null;
+  freeform_name: string | null;
+  ingredients: Pick<Ingredient, "name" | "name_hi"> | Pick<Ingredient, "name" | "name_hi">[] | null;
 }
 
 interface MediaRow {
@@ -52,7 +54,7 @@ export default async function RecipeDetailPage({
   const [{ data: items }, householdRes] = await Promise.all([
     supabase
       .from("recipe_items")
-      .select("id, quantity_g, unit, note, ingredients(name, name_hi)")
+      .select("id, quantity_g, unit, note, freeform_name, ingredients(name, name_hi)")
       .eq("recipe_id", id),
     profile.household_id
       ? supabase
@@ -79,7 +81,7 @@ export default async function RecipeDetailPage({
   const rows = (items ?? []) as unknown as ItemRow[];
   const calcIngredients: CalcIngredient[] = rows.map((it) => ({
     id: it.id,
-    name: it.ingredients?.name ?? "unknown",
+    name: firstEmbed(it.ingredients)?.name ?? it.freeform_name ?? "unknown",
     quantityG: it.quantity_g == null ? null : Number(it.quantity_g),
     unit: it.unit,
     note: it.note,

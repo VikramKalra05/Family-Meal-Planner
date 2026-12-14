@@ -17,6 +17,7 @@ import { getGymToday } from "@/lib/gym/data";
 import { markTodayDone, startSession } from "./gym/actions";
 import { IntakeDiary } from "./intake-diary";
 import { toIntakeItem } from "@/lib/intake";
+import { firstEmbed } from "@/lib/supabase/embed";
 
 export const instant = false;
 
@@ -120,7 +121,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const { data: entries } = planIds.length > 0
     ? await supabase
         .from("plan_entries")
-        .select("id, entry_date, slot, recipe_id, member_id, status, servings_base, member_portions, recipes(title), recipe_nutrition(kcal)")
+        .select("id, entry_date, slot, recipe_id, member_id, status, servings_base, member_portions, recipes(title, recipe_nutrition(kcal))")
         .in("plan_id", planIds)
         .in("entry_date", [today, tomorrow])
     : { data: null };
@@ -128,23 +129,26 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
     (e: { member_id: string | null }) => e.member_id === profile.id || e.member_id === null,
   );
 
-  // Named recipe nutrition comes through the embed.
+  // Named recipe nutrition hangs off `recipes` (no direct FK from `plan_entries`).
   const mealEntries: NextMealPlanEntry[] = myEntries.map((e: unknown) => {
+    type RecipeEmbed = {
+      title: string;
+      recipe_nutrition: { kcal: number } | { kcal: number }[] | null;
+    };
     const row = e as {
       id: string; entry_date: string; slot: MealSlot; status: string; member_id: string | null; recipe_id: string;
       servings_base: number; member_portions: Record<string, number> | null;
-      recipes: { title: string } | { title: string }[] | null;
-      recipe_nutrition: { kcal: number } | { kcal: number }[] | null;
+      recipes: RecipeEmbed | RecipeEmbed[] | null;
     };
-    const title = Array.isArray(row.recipes) ? row.recipes[0]?.title : row.recipes?.title;
-    const kcalRow = Array.isArray(row.recipe_nutrition) ? row.recipe_nutrition[0] : row.recipe_nutrition;
+    const recipe = firstEmbed(row.recipes);
+    const kcalRow = firstEmbed(recipe?.recipe_nutrition);
     return {
       id: row.id,
       entryDate: row.entry_date,
       slot: row.slot,
       status: row.status,
       memberId: row.member_id,
-      title: title ?? "Recipe",
+      title: recipe?.title ?? "Recipe",
       recipeId: row.recipe_id,
       kcalPerServing: kcalRow ? Number(kcalRow.kcal) : null,
       servingsBase: Number(row.servings_base),

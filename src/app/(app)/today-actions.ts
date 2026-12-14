@@ -20,11 +20,7 @@ import {
 } from "@/lib/ai/meal-parse";
 import type { MealSlot } from "@/lib/db-types";
 import { findIntakeMatch, type IntakeMatchRow } from "@/lib/intake-match";
-
-/** PostgREST returns a to-one embed as an object; tolerate legacy array shapes too. */
-function firstEmbed<T>(value: T | T[] | null): T | null {
-  return Array.isArray(value) ? value[0] ?? null : value;
-}
+import { firstEmbed } from "@/lib/supabase/embed";
 
 export type AiLogDraft =
   | { kind: "log"; items: MealParseItem[]; slot: MealSlot; date: string }

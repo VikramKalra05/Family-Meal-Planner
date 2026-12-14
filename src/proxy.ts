@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/auth/callback", "/api/health"];
+const PUBLIC_PATHS = ["/login", "/auth/callback", "/api/health", "/api/push/tick"];
 
 export default async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -31,8 +31,11 @@ export default async function proxy(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
+  const isApi = path.startsWith("/api/");
 
-  if (!user && !isPublic) {
+  // Let API routes handle their own 401/403 JSON responses (or bearer auth
+  // for cron) instead of redirecting JSON/SW clients to /login HTML.
+  if (!user && !isPublic && !isApi) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
@@ -48,5 +51,7 @@ export default async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons|.*\\.(?:svg|png|jpg|jpeg|webp)$).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw\\.js|icons|.*\\.(?:svg|png|jpg|jpeg|webp)$).*)",
+  ],
 };
